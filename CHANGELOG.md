@@ -54,6 +54,9 @@ Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
     picked up within one poll instead of waiting for a rescan.
   - Versioned conservative parser (`power-log/1.0`) for game start/end, turns,
     phases, combat, and hero identification with per-event confidence.
+  - Session history resolves the local Battlegrounds hero from the
+    `HERO_ENTITY` tag plus the hero card entity, storing the client-localized
+    hero name (`game_session.hero_name`) alongside the card ID.
   - obs-websocket 5.x client (Hello/Identify auth, correlated requests,
     timeouts, recording start/stop/status), a DPAPI-backed password endpoint
     and an explicit mock adapter that renders playable test videos. Stop polls
@@ -66,7 +69,7 @@ Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
 
 ### Verification
 
-- Backend: 27 pytest tests pass; ruff and mypy (53 files) are clean.
+- Backend: 28 pytest tests pass; ruff and mypy (53 files) are clean.
 - Frontend: 6 Vitest tests pass; vue-tsc, ESLint and the production build pass.
 - End-to-end with mock OBS: real `Power.log` discovery/tailing on a live
   Hearthstone install and a synthetic game produced a `LOG` session with six

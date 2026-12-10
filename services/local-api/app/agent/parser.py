@@ -10,7 +10,12 @@ _TIMESTAMP_RE = re.compile(r"^[DWEI]\s+(\d{2}):(\d{2}):(\d{2})\.(\d{1,7})")
 _TAG_CHANGE_RE = re.compile(r"TAG_CHANGE Entity=(.+?)\s+tag=([A-Z_]+)\s+value=(\S+)")
 _BLOCK_START_RE = re.compile(r"BLOCK_START\b.*?BlockType=([A-Z_]+)")
 _PLAYER_RE = re.compile(r"Player EntityID=\d+\s+PlayerID=(\d+).*?CardID=([A-Za-z0-9_]+)")
+_FULL_ENTITY_CREATE_RE = re.compile(r"FULL_ENTITY - Creating ID=(\d+) CardID=([A-Za-z0-9_]+)")
+_FULL_ENTITY_UPDATE_RE = re.compile(
+    r"FULL_ENTITY - Updating \[entityName=(.+?) id=(\d+).*?cardId=([A-Za-z0-9_]+)"
+)
 _TERMINAL_PLAYSTATE = {"WON", "LOST", "TIED"}
+_PLACEHOLDER_HERO = "TB_BACONSHOP_HERO_PH"
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +42,9 @@ class PowerLogParser:
         self.in_combat = False
         self.ended = False
         self.hero_by_player: dict[int, str] = {}
+        self.hero_cards: dict[int, str] = {}
+        self.hero_names: dict[int, str] = {}
+        self.hero_identified = False
 
     def reset(self) -> None:
         self.active = False
@@ -45,6 +53,9 @@ class PowerLogParser:
         self.in_combat = False
         self.ended = False
         self.hero_by_player.clear()
+        self.hero_cards.clear()
+        self.hero_names.clear()
+        self.hero_identified = False
 
     def feed(self, line: str, now: datetime | None = None) -> list[ParsedEvent]:
         current = now or datetime.now(UTC)
@@ -73,12 +84,27 @@ class PowerLogParser:
         if not self.active:
             return []
 
+        create_match = _FULL_ENTITY_CREATE_RE.search(stripped)
+        if create_match:
+            entity_id = int(create_match.group(1))
+            card_id = create_match.group(2)
+            if self._is_hero_card(card_id):
+                self.hero_cards[entity_id] = card_id
+
+        update_match = _FULL_ENTITY_UPDATE_RE.search(stripped)
+        if update_match:
+            hero_name, hero_entity, hero_card = update_match.groups()
+            if self._is_hero_card(hero_card):
+                self.hero_cards[int(hero_entity)] = hero_card
+                self.hero_names[int(hero_entity)] = hero_name.strip()
+
         player_match = _PLAYER_RE.search(stripped)
-        if player_match:
+        if player_match and not self.hero_identified:
             player_id = int(player_match.group(1))
             card_id = player_match.group(2)
             if "HERO" in card_id.upper() and player_id not in self.hero_by_player:
                 self.hero_by_player[player_id] = card_id
+                self.hero_identified = True
                 events.append(
                     ParsedEvent(
                         GameEventType.HERO_IDENTIFIED,
@@ -114,6 +140,26 @@ class PowerLogParser:
             entity = tag_match.group(1).strip()
             tag = tag_match.group(2)
             value = tag_match.group(3)
+            if tag == "HERO_ENTITY" and not self.hero_identified:
+                try:
+                    hero_entity = int(value)
+                except ValueError:
+                    hero_entity = -1
+                card_id = self.hero_cards.get(hero_entity)
+                if card_id:
+                    self.hero_identified = True
+                    events.append(
+                        ParsedEvent(
+                            GameEventType.HERO_IDENTIFIED,
+                            {
+                                "hero_card_id": card_id,
+                                "hero_name": self.hero_names.get(hero_entity),
+                                "event_time": event_time.isoformat(),
+                            },
+                            0.7,
+                            raw_line=stripped,
+                        )
+                    )
             if tag == "TURN" and "GameEntity" in entity:
                 try:
                     turn = int(value)
@@ -176,6 +222,11 @@ class PowerLogParser:
                 )
 
         return events
+
+    @staticmethod
+    def _is_hero_card(card_id: str) -> bool:
+        upper = card_id.upper()
+        return "HERO" in upper and upper != _PLACEHOLDER_HERO
 
     @staticmethod
     def _event_time(line: str, fallback: datetime) -> datetime:

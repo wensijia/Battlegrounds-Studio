@@ -153,7 +153,7 @@ onMounted(() => {
               <div>{{ formatDateTime(session.started_at) }}</div>
               <div class="faint mono">{{ session.id }}</div>
             </td>
-            <td>{{ session.hero_id ?? '—' }}</td>
+            <td>{{ session.hero_name ?? session.hero_id ?? '—' }}</td>
             <td>
               <StatusPill
                 :label="labels.source(session.source)"

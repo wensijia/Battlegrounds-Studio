@@ -69,6 +69,23 @@ def test_parser_handles_state_complete_and_duplicate_end() -> None:
     assert parser.feed("TAG_CHANGE Entity=[id=64] tag=STATE value=COMPLETE") == []
 
 
+def test_parser_identifies_battlegrounds_hero_from_entity() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.feed("FULL_ENTITY - Creating ID=29 CardID=TB_BaconShop_HERO_PH")
+    assert parser.feed("TAG_CHANGE Entity=Player#1234 tag=HERO_ENTITY value=29") == []
+
+    parser.feed("FULL_ENTITY - Creating ID=85 CardID=TB_BaconShop_HERO_94")
+    parser.feed(
+        "FULL_ENTITY - Updating [entityName=提克特斯 id=85 zone=HAND zonePos=1 "
+        "cardId=TB_BaconShop_HERO_94 player=3] CardID=TB_BaconShop_HERO_94"
+    )
+    events = parser.feed("TAG_CHANGE Entity=Player#1234 tag=HERO_ENTITY value=85")
+    assert [event.event_type for event in events] == [GameEventType.HERO_IDENTIFIED]
+    assert events[0].payload["hero_card_id"] == "TB_BaconShop_HERO_94"
+    assert events[0].payload["hero_name"] == "提克特斯"
+
+
 def test_parser_resets_for_next_game() -> None:
     parser = PowerLogParser()
     parser.feed("CREATE_GAME")

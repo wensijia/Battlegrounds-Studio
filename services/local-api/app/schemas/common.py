@@ -71,6 +71,7 @@ class SessionSummary(BaseModel):
     ended_at: datetime | None = None
     result_rank: int | None = None
     hero_id: str | None = None
+    hero_name: str | None = None
     recording_status: str
     analysis_status: str
     source: str

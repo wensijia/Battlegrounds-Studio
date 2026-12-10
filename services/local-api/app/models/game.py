@@ -32,6 +32,7 @@ class GameSession(Base, TimestampMixin):
     ended_at: Mapped[datetime | None] = mapped_column()
     result_rank: Mapped[int | None] = mapped_column(Integer)
     hero_id: Mapped[str | None] = mapped_column(String(64))
+    hero_name: Mapped[str | None] = mapped_column(String(120))
     game_build: Mapped[str | None] = mapped_column(String(64))
     recording_status: Mapped[str] = mapped_column(
         String(32), default=RecordingStatus.PENDING.value, nullable=False

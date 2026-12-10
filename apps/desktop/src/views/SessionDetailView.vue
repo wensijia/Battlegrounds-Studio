@@ -106,7 +106,12 @@ onMounted(() => {
       <div class="card">
         <div class="kv">
           <dt>{{ t('common.hero') }}</dt>
-          <dd>{{ detail.hero_id ?? t('common.notIdentified') }}</dd>
+          <dd>
+            {{ detail.hero_name ?? detail.hero_id ?? t('common.notIdentified') }}
+            <span v-if="detail.hero_name && detail.hero_id" class="faint mono">
+              · {{ detail.hero_id }}
+            </span>
+          </dd>
         </div>
       </div>
       <div class="card">

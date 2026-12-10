@@ -113,6 +113,7 @@ export interface SessionSummary {
   ended_at: string | null
   result_rank: number | null
   hero_id: string | null
+  hero_name: string | null
   recording_status: string
   analysis_status: string
   source: string

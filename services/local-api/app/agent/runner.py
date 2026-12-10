@@ -490,6 +490,15 @@ class CaptureAgent:
                         raw_line=(event.raw_line[:4000] if keep_raw and event.raw_line else None),
                     )
                 )
+                if event.event_type is GameEventType.HERO_IDENTIFIED:
+                    game = session.get(GameSession, self._active_session_id)
+                    if game is not None:
+                        card_id = event.payload.get("hero_card_id")
+                        hero_name = event.payload.get("hero_name")
+                        if isinstance(card_id, str) and card_id and not game.hero_id:
+                            game.hero_id = card_id
+                        if isinstance(hero_name, str) and hero_name and not game.hero_name:
+                            game.hero_name = hero_name
                 session.commit()
         except Exception:
             logger.exception("game_event_save_failed", event_type=event.event_type.value)

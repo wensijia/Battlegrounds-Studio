@@ -279,7 +279,7 @@ function openSettings(): void {
               @click="openSession(session)"
             >
               <td>{{ formatDateTime(session.started_at) }}</td>
-              <td>{{ session.hero_id ?? '—' }}</td>
+              <td>{{ session.hero_name ?? session.hero_id ?? '—' }}</td>
               <td>
                 <span class="pill pill-neutral">{{ labels.source(session.source) }}</span>
               </td>
