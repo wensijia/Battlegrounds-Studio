@@ -19,7 +19,7 @@ pnpm --dir apps\desktop build
 
 Latest local results: **21 backend tests passed**, **6 frontend tests passed**,
 ruff clean, mypy clean (53 source files), vue-tsc clean, ESLint clean, production
-build succeeds (56 modules).
+build succeeds (64 modules).
 
 ## Backend coverage
 
@@ -39,6 +39,10 @@ the developer's real database.
 `tests/format.test.ts` covers byte/duration/date formatting, relative time and
 title casing. Locale-dependent assertions are written to pass on both English and
 Chinese Windows.
+
+The UI language check is manual: the app must start in Chinese, switch to English
+from the top bar, keep the choice after a reload, and never show untranslated
+message keys.
 
 ## Manual end-to-end checklist
 
