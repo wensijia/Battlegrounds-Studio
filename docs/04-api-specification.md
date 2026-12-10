@@ -1,0 +1,151 @@
+# 04 — API Specification
+
+Base URL: `http://127.0.0.1:8787/api/v1`. OpenAPI: `/docs`, schema:
+`/openapi.json`. All endpoints are local-only and bound to loopback by default.
+
+## Envelope and errors
+
+Successful responses return their resource directly. Errors always use:
+
+```json
+{
+  "error": {
+    "code": "PROFILE_NAME_TAKEN",
+    "message": "A profile with that name already exists",
+    "details": null
+  },
+  "request_id": "req_ab12cd34ef56"
+}
+```
+
+`X-Request-ID` is echoed on every response and included in error bodies. Common
+codes: `NOT_FOUND` (404), `PROFILE_NAME_TAKEN` (409),
+`PROFILE_LIMIT_REACHED` (409), `NO_ACTIVE_PROFILE` (404), `VALIDATION_ERROR`
+(422), `PATH_OUTSIDE_DATA_ROOT` (400), `UNAVAILABLE` (503), `INTERNAL_ERROR` (500).
+
+`422` bodies include `details.errors` from pydantic. The desktop client maps a
+network failure to `API_UNREACHABLE`.
+
+## Health and metadata
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/health` | `status`, `version`, `time`, `database`, `data_root`, `agent_running`, `obs_mode` |
+| GET | `/system/directories` | data root plus folder rows: key, path, exists, files, bytes |
+
+## Profiles
+
+| Method | Path | Body / Notes |
+| --- | --- | --- |
+| GET | `/profiles` | `{items, active_profile_id, max_profiles}` |
+| POST | `/profiles` | `{display_name}` → 201; first profile becomes active; max 8 |
+| GET | `/profiles/{id}` | |
+| PATCH | `/profiles/{id}` | `{display_name?}` |
+| POST | `/profiles/{id}/activate` | activates and returns the profile |
+| DELETE | `/profiles/{id}` | soft delete; recordings are preserved |
+
+Names are trimmed, 1–80 characters, unique case-insensitively among live
+profiles. Deleting the active profile activates another live profile when one
+exists.
+
+## Configuration
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/config` | `{values, defaults, editable, environment, data_root, obs_mode, agent_enabled}` |
+| PATCH | `/config` | flat object; only supplied keys change |
+
+Editable keys and defaults:
+
+```json
+{
+  "capture_auto_record": true,
+  "capture_fallback_record": true,
+  "capture_fallback_seconds": 20,
+  "capture_poll_seconds": 2,
+  "capture_stop_delay_seconds": 2,
+  "capture_log_dir": null,
+  "privacy_keep_raw_lines": false,
+  "ui_theme": "dark"
+}
+```
+
+`capture_log_dir` must be an absolute existing directory; otherwise the API
+returns 400 `PATH_OUTSIDE_DATA_ROOT` (the code is reused for external-path
+validation). Changing it triggers a log-source rescan and a `config.updated`
+event.
+
+## Dashboard
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/dashboard` | profile, profiles_total, stats, agent status, disk usage, recent sessions/recordings, warnings |
+
+Warnings are human-readable strings: no profile, agent disabled/not running, OBS
+disconnected, Power.log missing.
+
+## Sessions
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/sessions?limit=25&offset=0&status=` | array; total in `X-Total-Count`; scoped to active profile |
+| GET | `/sessions/{id}` | adds `recording`, `event_counts`, `highlights` |
+| GET | `/sessions/{id}/events` | ordered `GameEventOut[]` |
+
+Sessions from another profile return 404, never another profile's data.
+
+## Recordings
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/recordings` | active profile only |
+| GET | `/recordings/{id}` | |
+| GET | `/recordings/{id}/file` | `FileResponse`, correct media type, range-friendly |
+
+Only paths inside the configured data root are served. Missing files return a
+404 envelope, not a directory listing.
+
+## Capture agent
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/agent/status` | running, state, process detection, OBS block, log_source block |
+| POST | `/agent/start` | 409 when the agent is disabled by configuration |
+| POST | `/agent/stop` | stops the loop; active session is finalized |
+| POST | `/agent/rescan` | invalidates the log-folder cache |
+| GET | `/agent/log-sources` | current selection plus ranked candidates |
+| POST | `/agent/log-sources/validate` | `{path}` → exists/has_power_log/message |
+| PUT | `/agent/obs/password` | `{password}` stored with DPAPI; blank clears; value is never returned |
+| POST | `/agent/obs/test` | real connection test; mock reports `mock: true` |
+
+Agent states: `DISABLED`, `STARTING`, `WAITING_FOR_PROFILE`, `WAITING_FOR_GAME`,
+`GAME_DETECTED`, `RECORDING`, `FINALIZING`, `ERROR`, `STOPPED`.
+Log statuses: `UNKNOWN`, `OK`, `MISSING`, `NOT_CONFIGURED`, `READ_ERROR`,
+`ROTATED`.
+
+## WebSocket
+
+`ws://127.0.0.1:8787/api/v1/ws`
+
+On connect the server sends:
+
+```json
+{"type": "ws.ready", "payload": {"recent": [], "agent_state": "WAITING_FOR_GAME"}}
+```
+
+It then forwards events as `{id, type, payload, ts}`. Every 20 seconds of silence
+it sends `{"type": "ws.ping"}`; clients ignore pings. Event types:
+`agent.started`, `agent.stopped`, `session.started`, `session.ended`,
+`recording.started`, `recording.failed`, `log.rotated`, `config.updated`,
+`profile.activated`, `profile.deleted`.
+
+The socket is a notification channel, not a source of truth. After a reconnect,
+clients must refetch REST state. The bus drops events for slow consumers rather
+than blocking the capture loop.
+
+## Limits
+
+- Request bodies are small JSON documents; no file uploads in Phase 0–2.
+- Recording files are streamed from disk, never buffered into memory.
+- The API trusts only its own profile scope; there is no multi-user auth because
+  it is bound to `127.0.0.1`. Do not expose it on a LAN interface.

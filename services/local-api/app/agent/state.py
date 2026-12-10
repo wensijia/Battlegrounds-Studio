@@ -1,0 +1,24 @@
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class AgentState(StrEnum):
+    DISABLED = "DISABLED"
+    STARTING = "STARTING"
+    WAITING_FOR_PROFILE = "WAITING_FOR_PROFILE"
+    WAITING_FOR_GAME = "WAITING_FOR_GAME"
+    GAME_DETECTED = "GAME_DETECTED"
+    RECORDING = "RECORDING"
+    FINALIZING = "FINALIZING"
+    ERROR = "ERROR"
+    STOPPED = "STOPPED"
+
+
+class LogStatus(StrEnum):
+    UNKNOWN = "UNKNOWN"
+    OK = "OK"
+    MISSING = "MISSING"
+    NOT_CONFIGURED = "NOT_CONFIGURED"
+    READ_ERROR = "READ_ERROR"
+    ROTATED = "ROTATED"

@@ -1,0 +1,102 @@
+# 03 — Database Design
+
+SQLite, one database at `<data_root>/battlegrounds.db`. SQLAlchemy 2 declarative
+models, Alembic migrations, WAL mode, foreign keys enabled, 5 second busy timeout.
+Timestamps are stored as naive UTC and returned timezone-aware by the
+`UTCDateTime` type decorator.
+
+## Conventions
+
+- IDs are prefixed strings (`prof_`, `sess_`, `evt_`, `rec_`, `cfg_`, …).
+- Every business row carries `profile_id` where the concept belongs to a player.
+- Soft delete is used for profiles (`deleted_at`); hard deletes are reserved for
+  rows that never reference user files.
+- `created_at`/`updated_at` come from `TimestampMixin` except for append-only
+  tables (`game_event`, `review_record`).
+- JSON columns use SQLite's JSON type. Do not store secrets in them.
+
+## Tables
+
+### `user_profile`
+
+`id`, `display_name` (≤80), `avatar_path`, `is_active`, `settings_json`,
+`deleted_at`, timestamps. Exactly one active profile at a time (enforced by the
+service layer). Deleting reassigns the active flag and hides the profile from
+list endpoints without touching its sessions.
+
+### `device`
+
+`id`, `profile_id`, `device_name`, `hostname`, `agent_version`, `last_seen_at`,
+`status`. A single local device is seeded per profile. Reserved for future
+multi-device capture.
+
+### `game_session`
+
+`id`, `profile_id`, `device_id`, `game_mode`, `started_at`, `ended_at`,
+`result_rank`, `hero_id`, `game_build`, `recording_status`, `analysis_status`,
+`highlight_score`, `summary_json`, `source`, `confidence`, `stop_reason`,
+`error_message`, timestamps.
+
+Indexes: `(profile_id, started_at)`, `(profile_id, ended_at)`.
+`source` is `LOG`, `PROCESS_FALLBACK` or `MANUAL`; `confidence` reflects parser
+certainty (0.9 for a clean `CREATE_GAME`/`GAME_ENDED` pair, 0.5 for a fallback).
+
+### `game_event`
+
+`id`, `session_id`, `event_type`, `event_time`, `video_time_ms`, `source`,
+`confidence`, `payload_json`, `parser_version`, `raw_line`, `created_at`.
+`raw_line` is only populated when `privacy_keep_raw_lines` is enabled. Events are
+append-only; the timeline in the UI is ordered by `event_time`, then id.
+
+### `recording`
+
+`id`, `profile_id`, `session_id` (unique), `source_path`, `output_path`,
+`duration_ms`, `file_size`, `codec`, `resolution`, `fps`, `status`, `checksum`,
+`source`, `started_at`, `ended_at`, `error_message`, timestamps.
+
+One recording per session. `status` follows `PENDING → STARTING → RECORDING →
+STOPPING → COMPLETED`, with `FAILED`, `INTERRUPTED` and `UNAVAILABLE` as terminal
+states. Source paths are preserved; generated assets live elsewhere.
+
+### `log_source_state`
+
+`id`, `path` (unique), `profile_id`, `offset_bytes`, `file_size`, `file_identity`,
+`updated_at`. Stores the last byte read per Power.log, so a restart resumes
+incrementally instead of replaying a whole game.
+
+### `highlight`, `video_task`, `video_asset`, `review_record`
+
+Schema exists for later phases: highlight ranges and scores, render tasks with
+progress/retry, produced video assets with review status, and immutable review
+audit records. Phase 0–2 does not write to these tables.
+
+### `publish_account`, `publish_task`
+
+Credential references and publish attempts. `credential_ref` names a DPAPI
+secret; no token is stored in the database. These tables are intentionally
+unused until a publishing adapter is implemented and approved.
+
+### `system_config`
+
+`id`, `scope`, `config_key`, `value_json`, `encrypted_value`, timestamps. Unique
+on `(scope, config_key)`. Runtime settings use scope `global` and dotted keys such
+as `capture.log_dir`. OBS passwords are never written here.
+
+## Migrations
+
+`services/local-api/migrations/versions/8109e6c872c1_initial_schema.py` creates all
+tables. The API runs `alembic upgrade head` at startup when `BGS_AUTO_MIGRATE=true`
+(default in dev). Manual commands:
+
+```powershell
+cd services\local-api
+..\..\.venv\Scripts\python -m alembic upgrade head
+..\..\.venv\Scripts\python -m alembic revision --autogenerate -m "change"
+```
+
+## Backup and reset
+
+The database and raw recordings are user data. To back up, stop the app and copy
+`data\` (or the configured data root). To reset a development environment, delete
+`data\battlegrounds.db` and the `data\recordings` folder; never delete a user's
+data root automatically.

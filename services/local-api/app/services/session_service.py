@@ -1,0 +1,159 @@
+from __future__ import annotations
+
+from datetime import datetime
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.core.errors import NotFoundError
+from app.models.game import GameEvent, GameSession, Recording
+from app.models.video import Highlight
+
+
+class SessionService:
+    def __init__(self, session_factory: sessionmaker[Session]) -> None:
+        self._session_factory = session_factory
+
+    def list_sessions(
+        self,
+        profile_id: str,
+        limit: int = 50,
+        offset: int = 0,
+        recording_status: str | None = None,
+    ) -> tuple[list[GameSession], int]:
+        with self._session_factory() as session:
+            conditions = [GameSession.profile_id == profile_id]
+            if recording_status:
+                conditions.append(GameSession.recording_status == recording_status)
+            total = session.scalar(select(func.count(GameSession.id)).where(*conditions)) or 0
+            rows = session.scalars(
+                select(GameSession)
+                .where(*conditions)
+                .order_by(GameSession.started_at.desc())
+                .limit(limit)
+                .offset(offset)
+            ).all()
+            return list(rows), total
+
+    def get_session(self, profile_id: str, session_id: str) -> GameSession:
+        with self._session_factory() as session:
+            row = session.get(GameSession, session_id)
+            if row is None or row.profile_id != profile_id:
+                raise NotFoundError(
+                    "Game session not found", details={"session_id": session_id}
+                )
+            return row
+
+    def recording_for(self, session_id: str) -> Recording | None:
+        with self._session_factory() as session:
+            return session.scalars(
+                select(Recording).where(Recording.session_id == session_id)
+            ).first()
+
+    def event_counts(self, session_id: str) -> dict[str, int]:
+        with self._session_factory() as session:
+            rows = session.execute(
+                select(GameEvent.event_type, func.count(GameEvent.id))
+                .where(GameEvent.session_id == session_id)
+                .group_by(GameEvent.event_type)
+            ).all()
+            return {str(event_type): int(count) for event_type, count in rows}
+
+    def highlight_count(self, session_id: str) -> int:
+        with self._session_factory() as session:
+            return (
+                session.scalar(
+                    select(func.count(Highlight.id)).where(
+                        Highlight.session_id == session_id
+                    )
+                )
+                or 0
+            )
+
+    def list_recordings(
+        self, profile_id: str, limit: int = 50, offset: int = 0
+    ) -> tuple[list[Recording], int]:
+        with self._session_factory() as session:
+            total = (
+                session.scalar(
+                    select(func.count(Recording.id)).where(
+                        Recording.profile_id == profile_id
+                    )
+                )
+                or 0
+            )
+            rows = session.scalars(
+                select(Recording)
+                .where(Recording.profile_id == profile_id)
+                .order_by(Recording.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            ).all()
+            return list(rows), total
+
+    def get_recording(self, profile_id: str, recording_id: str) -> Recording:
+        with self._session_factory() as session:
+            row = session.get(Recording, recording_id)
+            if row is None or row.profile_id != profile_id:
+                raise NotFoundError(
+                    "Recording not found", details={"recording_id": recording_id}
+                )
+            return row
+
+    def stats(self, profile_id: str, start_of_today: datetime) -> dict[str, object]:
+        with self._session_factory() as session:
+            total_sessions = (
+                session.scalar(
+                    select(func.count(GameSession.id)).where(
+                        GameSession.profile_id == profile_id
+                    )
+                )
+                or 0
+            )
+            today_sessions = (
+                session.scalar(
+                    select(func.count(GameSession.id)).where(
+                        GameSession.profile_id == profile_id,
+                        GameSession.started_at >= start_of_today,
+                    )
+                )
+                or 0
+            )
+            total_recordings = (
+                session.scalar(
+                    select(func.count(Recording.id)).where(
+                        Recording.profile_id == profile_id
+                    )
+                )
+                or 0
+            )
+            today_recordings = (
+                session.scalar(
+                    select(func.count(Recording.id)).where(
+                        Recording.profile_id == profile_id,
+                        Recording.created_at >= start_of_today,
+                    )
+                )
+                or 0
+            )
+            storage = (
+                session.scalar(
+                    select(func.coalesce(func.sum(Recording.file_size), 0)).where(
+                        Recording.profile_id == profile_id
+                    )
+                )
+                or 0
+            )
+            last_started = session.scalar(
+                select(func.max(GameSession.started_at)).where(
+                    GameSession.profile_id == profile_id
+                )
+            )
+        return {
+            "sessions_total": int(total_sessions),
+            "sessions_today": int(today_sessions),
+            "recordings_total": int(total_recordings),
+            "recordings_today": int(today_recordings),
+            "storage_bytes": int(storage),
+            "last_session_at": last_started.isoformat() if last_started else None,
+        }

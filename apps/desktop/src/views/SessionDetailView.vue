@@ -1,0 +1,258 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute, useRouter } from 'vue-router'
+import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
+import StatusPill from '../components/StatusPill.vue'
+import { ApiError, recordingApi, sessionApi } from '../api'
+import type { GameEvent, SessionDetail } from '../api/types'
+import { useLabels } from '../i18n/labels'
+import {
+  formatBytes,
+  formatDateTime,
+  formatDuration,
+  formatPercent,
+  formatTime,
+} from '../utils/format'
+
+const route = useRoute()
+const router = useRouter()
+const { t } = useI18n()
+const labels = useLabels()
+const detail = ref<SessionDetail | null>(null)
+const events = ref<GameEvent[]>([])
+const loading = ref(true)
+const error = ref<string | null>(null)
+const expanded = ref<string | null>(null)
+
+const sessionId = computed(() => String(route.params.id ?? ''))
+const videoSrc = computed(() =>
+  detail.value?.recording?.status === 'COMPLETED' && !detail.value.recording.error_message
+    ? recordingApi.fileUrl(detail.value.recording.id)
+    : null,
+)
+
+function recordingTone(status: string): 'ok' | 'warn' | 'bad' | 'neutral' | 'info' {
+  if (status === 'COMPLETED') return 'ok'
+  if (status === 'RECORDING' || status === 'STARTING') return 'warn'
+  if (status === 'FAILED') return 'bad'
+  return 'neutral'
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
+  try {
+    const [nextDetail, nextEvents] = await Promise.all([
+      sessionApi.get(sessionId.value),
+      sessionApi.events(sessionId.value),
+    ])
+    detail.value = nextDetail
+    events.value = nextEvents
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('detail.loadFailed')
+  } finally {
+    loading.value = false
+  }
+}
+
+function toggleEvent(id: string): void {
+  expanded.value = expanded.value === id ? null : id
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <PageHeader
+    :eyebrow="t('detail.eyebrow')"
+    :title="detail ? formatDateTime(detail.started_at) : t('detail.loading')"
+    :subtitle="sessionId"
+  >
+    <template #actions>
+      <button class="btn btn-ghost" type="button" @click="router.push('/sessions')">
+        {{ t('detail.allSessions') }}
+      </button>
+      <button class="btn" type="button" :disabled="loading" @click="load">
+        {{ t('common.refresh') }}
+      </button>
+    </template>
+  </PageHeader>
+
+  <div v-if="error" class="notice notice-error">{{ error }}</div>
+
+  <div v-if="loading" class="stack">
+    <div class="skeleton" style="height: 160px" />
+    <div class="skeleton" style="height: 300px" />
+  </div>
+
+  <template v-else-if="detail">
+    <section class="detail-grid">
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('common.source') }}</dt>
+          <dd>{{ labels.source(detail.source) }}</dd>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('common.confidence') }}</dt>
+          <dd>{{ formatPercent(detail.confidence * 100) }}</dd>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('common.hero') }}</dt>
+          <dd>{{ detail.hero_id ?? t('common.notIdentified') }}</dd>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('common.duration') }}</dt>
+          <dd>
+            {{
+              detail.ended_at
+                ? formatDuration(
+                    new Date(detail.ended_at).getTime() - new Date(detail.started_at).getTime(),
+                  )
+                : t('common.inProgress')
+            }}
+          </dd>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('detail.eventsCount') }}</dt>
+          <dd>{{ Object.values(detail.event_counts).reduce((a, b) => a + b, 0) }}</dd>
+        </div>
+      </div>
+      <div class="card">
+        <div class="kv">
+          <dt>{{ t('common.recording') }}</dt>
+          <dd>
+            <StatusPill
+              :label="labels.recordingStatus(detail.recording_status)"
+              :tone="recordingTone(detail.recording_status)"
+            />
+          </dd>
+        </div>
+      </div>
+    </section>
+
+    <div class="split">
+      <section class="card">
+        <div class="card-head">
+          <h2>{{ t('common.recording') }}</h2>
+          <span class="spacer" />
+          <StatusPill
+            v-if="detail.recording"
+            :label="labels.source(detail.recording.source)"
+            tone="info"
+            :dot="false"
+          />
+        </div>
+
+        <EmptyState
+          v-if="!detail.recording"
+          icon="▶"
+          :title="t('detail.noRecording')"
+          :message="t('detail.noRecordingHint')"
+        />
+        <template v-else>
+          <video
+            v-if="videoSrc"
+            class="player"
+            :src="videoSrc"
+            controls
+            preload="metadata"
+          />
+          <div v-else class="notice notice-warn mt-4">
+            {{
+              t('detail.notFinalized', {
+                status: labels.recordingStatus(detail.recording.status),
+              })
+            }}
+          </div>
+          <div class="detail-grid mt-4">
+            <div class="kv">
+              <dt>{{ t('common.duration') }}</dt>
+              <dd>{{ formatDuration(detail.recording.duration_ms) }}</dd>
+            </div>
+            <div class="kv">
+              <dt>{{ t('common.size') }}</dt>
+              <dd>{{ formatBytes(detail.recording.file_size) }}</dd>
+            </div>
+            <div class="kv">
+              <dt>{{ t('detail.codec') }}</dt>
+              <dd>{{ detail.recording.codec ?? '—' }}</dd>
+            </div>
+            <div class="kv">
+              <dt>{{ t('detail.resolution') }}</dt>
+              <dd>{{ detail.recording.resolution ?? '—' }}</dd>
+            </div>
+            <div class="kv">
+              <dt>{{ t('detail.fps') }}</dt>
+              <dd>{{ detail.recording.fps ?? '—' }}</dd>
+            </div>
+            <div class="kv">
+              <dt>{{ t('common.status') }}</dt>
+              <dd>{{ labels.recordingStatus(detail.recording.status) }}</dd>
+            </div>
+          </div>
+          <div v-if="detail.recording.error_message" class="notice notice-error mt-4">
+            {{ detail.recording.error_message }}
+          </div>
+        </template>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>{{ t('detail.timeline') }}</h2>
+          <span class="spacer" />
+          <span class="faint">{{ t('detail.parsed', { count: events.length }) }}</span>
+        </div>
+
+        <div v-if="detail.event_counts" class="row mt-0" style="margin-bottom: 14px">
+          <span
+            v-for="(count, key) in detail.event_counts"
+            :key="key"
+            class="pill pill-neutral"
+            style="text-transform: none"
+          >
+            {{ labels.eventType(String(key)) }} · {{ count }}
+          </span>
+        </div>
+
+        <EmptyState
+          v-if="!events.length"
+          icon="◇"
+          :title="t('detail.noEvents')"
+          :message="t('detail.noEventsHint')"
+        />
+        <div v-else class="timeline">
+          <div v-for="event in events" :key="event.id" class="timeline-item">
+            <div class="timeline-time">{{ formatTime(event.event_time) }}</div>
+            <div class="timeline-rail"><span class="timeline-dot" /></div>
+            <div class="timeline-body">
+              <button
+                class="btn btn-ghost btn-sm"
+                type="button"
+                style="padding: 0; height: auto; justify-content: flex-start"
+                @click="toggleEvent(event.id)"
+              >
+                {{ labels.eventType(event.event_type) }}
+                <span class="faint">· {{ formatPercent(event.confidence * 100) }}</span>
+              </button>
+              <small v-if="expanded === event.id" style="display: block; white-space: pre-wrap">
+                {{ JSON.stringify(event.payload, null, 2) }}
+              </small>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </template>
+</template>

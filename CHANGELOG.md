@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to this project are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [0.1.0] - 2026-12-10
+
+Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
+
+### Added
+
+- **Phase 0 — repository and environment baseline**
+  - Monorepo: `apps/desktop` (Vue 3 + TypeScript + Vite + Pinia, Tauri 2 shell)
+    and `services/local-api` (FastAPI, SQLAlchemy 2, Alembic).
+  - FastAPI on `127.0.0.1:8787` with request IDs, a uniform error envelope,
+    CORS for local dev, and SPA hosting of the built UI.
+  - SQLite with WAL, foreign keys, busy timeout, a 13-table schema and an
+    initial Alembic migration; automatic `upgrade head` at startup.
+  - Structured logging with secret redaction; Windows DPAPI secret store.
+  - pytest, Vitest, ruff, mypy and ESLint configuration.
+  - Windows `setup.ps1`, `check-env.ps1`, `dev-start.ps1`, `dev-stop.ps1`,
+    `dev-api.ps1` and a Playwright-based `ui-smoke.py`.
+  - Documentation set (`docs/01`–`docs/10`) plus three ADRs and this changelog.
+
+- **Phase 1 — profiles and workbench**
+  - Profile CRUD (max 8), case-insensitive unique names, first-profile
+    activation, soft delete with active-profile reassignment.
+  - Strict per-profile scoping of sessions, recordings, dashboard stats and
+    recording file access; cross-profile IDs return 404.
+  - `system_config` runtime settings with validation (log directory, capture
+    toggles, theme) and a `config.updated` event.
+  - Desk dashboard: capture agent state, process/OBS/log-source health,
+    storage usage, recent sessions and recordings, warnings.
+  - WebSocket `/api/v1/ws` with `ws.ready`, heartbeat pings, reconnect backoff
+    in the client, and REST refetch as the source of truth.
+  - Vue views for dashboard, sessions (pagination/filter), session detail with
+    inline video and event timeline, recordings library, profiles and settings.
+  - Chinese-first UI (`vue-i18n`) with a persisted Chinese/English switcher,
+    localized dates, durations, statuses and error toasts. Dashboard warnings
+    now carry stable codes so the UI can translate them.
+
+- **Phase 2 — detection, capture, recording**
+  - Hearthstone process detection via psutil, with a low-confidence
+    `PROCESS_FALLBACK` mode when no log source is available.
+  - Log discovery driven by the running executable path (Battle.net installs),
+    registry/Steam/Program Files fallbacks, a shallow drive scan, and
+    per-launch timestamped session folders.
+  - Incremental, rotation/truncation-safe `Power.log` tailer with persisted
+    offsets in `log_source_state`; first read starts at EOF to avoid replay.
+  - Versioned conservative parser (`power-log/1.0`) for game start/end, turns,
+    phases, combat, and hero identification with per-event confidence.
+  - obs-websocket 5.x client (Hello/Identify auth, correlated requests,
+    timeouts, recording start/stop/status), a DPAPI-backed password endpoint
+    and an explicit mock adapter that renders playable test videos. Stop polls
+    ffprobe until OBS has finished muxing so a still-writing file is not
+    recorded as a failed capture.
+  - Session ↔ recording linkage (one recording per session), ffprobe metadata,
+    delayed stop after game end, log-rotation handling and interrupted-session
+    recovery on restart. The log source is frozen for the life of a session so a
+    mid-game rescan cannot replay another game into it.
+
+### Verification
+
+- Backend: 21 pytest tests pass; ruff and mypy (53 files) are clean.
+- Frontend: 6 Vitest tests pass; vue-tsc, ESLint and the production build pass.
+- End-to-end with mock OBS: real `Power.log` discovery/tailing on a live
+  Hearthstone install and a synthetic game produced a `LOG` session with six
+  parsed events and a playable linked MP4.
+- End-to-end with real OBS Studio 5.7.6: password authentication, StartRecord /
+  StopRecord and session linkage produced a 2560x1440 60 fps H.264 MKV with
+  probed duration and size.
+- UI smoke test visited every route with no console or page errors.
+
+### Known limitations
+
+- One short real-OBS recording is verified; the 20-real-game acceptance campaign
+  is still pending, so sustained capture quality and disk throughput are not yet
+  proven.
+- Rust/cargo is absent, so the Tauri shell is scaffolded and configured but was
+  not compiled or bundled here.
+- Video rendering, highlight detection, titles/thumbnails, LLM commentary, TTS
+  and publishing are not implemented. No platform upload, including Bilibili,
+  is supported.
+- Log discovery assumes the default log layout; a changed Hearthstone build may
+  require a manual log directory override.

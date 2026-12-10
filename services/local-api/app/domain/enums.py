@@ -1,0 +1,101 @@
+from __future__ import annotations
+
+from enum import StrEnum
+
+
+class SessionSource(StrEnum):
+    LOG = "LOG"
+    PROCESS_FALLBACK = "PROCESS_FALLBACK"
+    MANUAL = "MANUAL"
+
+
+class SessionStopReason(StrEnum):
+    GAME_ENDED = "GAME_ENDED"
+    PROCESS_EXIT = "PROCESS_EXIT"
+    MANUAL = "MANUAL"
+    APP_SHUTDOWN = "APP_SHUTDOWN"
+    RECOVERY = "RECOVERY"
+
+
+class RecordingStatus(StrEnum):
+    PENDING = "PENDING"
+    STARTING = "STARTING"
+    RECORDING = "RECORDING"
+    STOPPING = "STOPPING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    INTERRUPTED = "INTERRUPTED"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
+class RecordingSource(StrEnum):
+    OBS = "OBS"
+    MOCK = "MOCK"
+
+
+class AnalysisStatus(StrEnum):
+    PENDING = "PENDING"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    SKIPPED = "SKIPPED"
+
+
+class ReviewStatus(StrEnum):
+    DRAFT = "DRAFT"
+    PENDING = "PENDING"
+    APPROVED = "APPROVED"
+    REJECTED = "REJECTED"
+    NEEDS_REVISION = "NEEDS_REVISION"
+    ARCHIVED = "ARCHIVED"
+
+
+class VideoType(StrEnum):
+    FULL_MATCH = "FULL_MATCH"
+    SHORT = "SHORT"
+
+
+class VideoTaskType(StrEnum):
+    FULL_MATCH = "FULL_MATCH"
+    SHORT = "SHORT"
+    COVER = "COVER"
+
+
+class TaskStatus(StrEnum):
+    QUEUED = "QUEUED"
+    RUNNING = "RUNNING"
+    COMPLETED = "COMPLETED"
+    FAILED = "FAILED"
+    CANCELLED = "CANCELLED"
+
+
+class PublishStatus(StrEnum):
+    DRAFT_READY = "DRAFT_READY"
+    WAITING_UPLOAD = "WAITING_UPLOAD"
+    UPLOADING = "UPLOADING"
+    UPLOADED = "UPLOADED"
+    UNDER_REVIEW = "UNDER_REVIEW"
+    PUBLISHED = "PUBLISHED"
+    REJECTED = "REJECTED"
+    FAILED = "FAILED"
+
+
+class GameEventType(StrEnum):
+    GAME_DETECTED = "GAME_DETECTED"
+    GAME_STARTED = "GAME_STARTED"
+    GAME_PHASE_CHANGED = "GAME_PHASE_CHANGED"
+    TURN_CHANGED = "TURN_CHANGED"
+    HERO_IDENTIFIED = "HERO_IDENTIFIED"
+    PLAYER_RESULT = "PLAYER_RESULT"
+    COMBAT_STARTED = "COMBAT_STARTED"
+    COMBAT_ENDED = "COMBAT_ENDED"
+    TRIPLE_CREATED = "TRIPLE_CREATED"
+    GAME_ENDED = "GAME_ENDED"
+    LOG_ROTATED = "LOG_ROTATED"
+    UNKNOWN_EVENT = "UNKNOWN_EVENT"
+
+
+class ObsMode(StrEnum):
+    AUTO = "auto"
+    REAL = "real"
+    MOCK = "mock"

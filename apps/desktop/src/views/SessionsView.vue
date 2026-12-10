@@ -1,0 +1,198 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRouter } from 'vue-router'
+import EmptyState from '../components/EmptyState.vue'
+import PageHeader from '../components/PageHeader.vue'
+import StatusPill from '../components/StatusPill.vue'
+import { ApiError, sessionApi } from '../api'
+import type { SessionSummary } from '../api/types'
+import { useLabels } from '../i18n/labels'
+import { formatDateTime, formatPercent } from '../utils/format'
+
+const router = useRouter()
+const { t } = useI18n()
+const labels = useLabels()
+const sessions = ref<SessionSummary[]>([])
+const total = ref(0)
+const loading = ref(true)
+const error = ref<string | null>(null)
+const filter = ref('')
+const pageSize = 25
+const page = ref(0)
+
+const statusOptions = ['COMPLETED', 'RECORDING', 'FAILED', 'INTERRUPTED', 'UNAVAILABLE']
+
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const rangeLabel = computed(() => {
+  if (!total.value) return t('sessions.noSessions')
+  const start = page.value * pageSize + 1
+  const end = Math.min((page.value + 1) * pageSize, total.value)
+  return t('sessions.range', { start, end, total: total.value })
+})
+
+function recordingTone(status: string): 'ok' | 'warn' | 'bad' | 'neutral' | 'info' {
+  if (status === 'COMPLETED') return 'ok'
+  if (status === 'RECORDING' || status === 'STARTING') return 'warn'
+  if (status === 'FAILED') return 'bad'
+  if (status === 'UNAVAILABLE') return 'neutral'
+  return 'info'
+}
+
+function sourceTone(source: string): 'ok' | 'warn' | 'neutral' {
+  if (source === 'LOG') return 'ok'
+  if (source === 'PROCESS_FALLBACK') return 'warn'
+  return 'neutral'
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = null
+  try {
+    const result = await sessionApi.list({
+      limit: pageSize,
+      offset: page.value * pageSize,
+      recording_status: filter.value || undefined,
+    })
+    sessions.value = result.items
+    total.value = result.total
+  } catch (err) {
+    error.value =
+      err instanceof ApiError
+        ? err.code === 'NO_ACTIVE_PROFILE'
+          ? t('sessions.noProfile')
+          : err.message
+        : t('sessions.loadFailed')
+  } finally {
+    loading.value = false
+  }
+}
+
+function changeFilter(value: string): void {
+  filter.value = value
+  page.value = 0
+  void load()
+}
+
+function changePage(delta: number): void {
+  const next = Math.min(Math.max(page.value + delta, 0), pageCount.value - 1)
+  if (next === page.value) return
+  page.value = next
+  void load()
+}
+
+function openSession(session: SessionSummary): void {
+  void router.push({ name: 'session-detail', params: { id: session.id } })
+}
+
+onMounted(() => {
+  void load()
+})
+</script>
+
+<template>
+  <PageHeader
+    :eyebrow="t('sessions.eyebrow')"
+    :title="t('sessions.title')"
+    :subtitle="t('sessions.subtitle')"
+  >
+    <template #actions>
+      <select
+        class="select"
+        style="width: auto"
+        :value="filter"
+        @change="changeFilter(($event.target as HTMLSelectElement).value)"
+      >
+        <option value="">{{ t('sessions.allStatuses') }}</option>
+        <option v-for="status in statusOptions" :key="status" :value="status">
+          {{ labels.recordingStatus(status) }}
+        </option>
+      </select>
+      <button class="btn" type="button" :disabled="loading" @click="load">
+        {{ t('common.refresh') }}
+      </button>
+    </template>
+  </PageHeader>
+
+  <div v-if="error" class="notice notice-error">{{ error }}</div>
+
+  <div v-if="loading" class="stack">
+    <div v-for="n in 4" :key="n" class="skeleton" />
+  </div>
+
+  <EmptyState
+    v-else-if="!sessions.length"
+    icon="◈"
+    :title="t('sessions.empty')"
+    :message="filter ? t('sessions.emptyFiltered') : t('sessions.emptyHint')"
+  >
+    <template #action>
+      <button class="btn mt-4" type="button" @click="router.push('/settings')">
+        {{ t('sessions.configureLog') }}
+      </button>
+    </template>
+  </EmptyState>
+
+  <template v-else>
+    <div class="table-wrap">
+      <table class="table">
+        <thead>
+          <tr>
+            <th>{{ t('common.started') }}</th>
+            <th>{{ t('common.hero') }}</th>
+            <th>{{ t('common.source') }}</th>
+            <th>{{ t('common.recording') }}</th>
+            <th>{{ t('sessions.tableAnalysis') }}</th>
+            <th>{{ t('sessions.tableStopReason') }}</th>
+            <th class="num">{{ t('common.confidence') }}</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="session in sessions" :key="session.id" @click="openSession(session)">
+            <td>
+              <div>{{ formatDateTime(session.started_at) }}</div>
+              <div class="faint mono">{{ session.id }}</div>
+            </td>
+            <td>{{ session.hero_id ?? '—' }}</td>
+            <td>
+              <StatusPill
+                :label="labels.source(session.source)"
+                :tone="sourceTone(session.source)"
+                :dot="false"
+              />
+            </td>
+            <td>
+              <StatusPill
+                :label="labels.recordingStatus(session.recording_status)"
+                :tone="recordingTone(session.recording_status)"
+              />
+            </td>
+            <td class="muted">{{ labels.analysisStatus(session.analysis_status) }}</td>
+            <td class="muted">
+              {{ session.stop_reason ? labels.stopReason(session.stop_reason) : '—' }}
+            </td>
+            <td class="num">{{ formatPercent(session.confidence * 100) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="row" style="justify-content: space-between">
+      <span class="faint">{{ rangeLabel }}</span>
+      <div class="row">
+        <button class="btn btn-sm" type="button" :disabled="page === 0" @click="changePage(-1)">
+          {{ t('common.previous') }}
+        </button>
+        <span class="muted">{{ t('common.page', { page: page + 1, pages: pageCount }) }}</span>
+        <button
+          class="btn btn-sm"
+          type="button"
+          :disabled="page >= pageCount - 1"
+          @click="changePage(1)"
+        >
+          {{ t('common.next') }}
+        </button>
+      </div>
+    </div>
+  </template>
+</template>

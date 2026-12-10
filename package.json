@@ -1,0 +1,17 @@
+{
+  "name": "battlegrounds-studio",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Local-first Hearthstone Battlegrounds auto video production platform",
+  "packageManager": "pnpm@9.0.0",
+  "scripts": {
+    "dev": "powershell -ExecutionPolicy Bypass -File scripts/dev-start.ps1",
+    "dev:api": "powershell -ExecutionPolicy Bypass -File scripts/dev-api.ps1",
+    "dev:web": "pnpm --dir apps/desktop dev",
+    "build": "pnpm --dir apps/desktop build",
+    "test": "pnpm --dir apps/desktop test",
+    "test:api": ".venv\\Scripts\\python -m pytest services\\local-api\\tests -q",
+    "lint": "pnpm --dir apps/desktop lint",
+    "typecheck": "pnpm --dir apps/desktop typecheck"
+  }
+}

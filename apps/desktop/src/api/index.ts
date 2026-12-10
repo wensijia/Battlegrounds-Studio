@@ -1,0 +1,99 @@
+import { apiBase, request, requestWithTotal } from './client'
+import type {
+  AgentCommandResult,
+  AgentStatus,
+  ConfigPayload,
+  Dashboard,
+  DirectoriesPayload,
+  GameEvent,
+  Health,
+  LogDirDiscovery,
+  LogDirValidation,
+  ObsPasswordResult,
+  ObsTestResult,
+  Profile,
+  ProfileList,
+  Recording,
+  RuntimeConfig,
+  SessionDetail,
+  SessionSummary,
+} from './types'
+
+export const healthApi = {
+  get: () => request<Health>('/health'),
+}
+
+export const profileApi = {
+  list: () => request<ProfileList>('/profiles'),
+  create: (displayName: string) =>
+    request<Profile>('/profiles', {
+      method: 'POST',
+      body: { display_name: displayName, settings: {} },
+    }),
+  rename: (id: string, displayName: string) =>
+    request<Profile>(`/profiles/${id}`, {
+      method: 'PATCH',
+      body: { display_name: displayName },
+    }),
+  activate: (id: string) =>
+    request<Profile>(`/profiles/${id}/activate`, { method: 'POST' }),
+  remove: (id: string) =>
+    request<{ message: string }>(`/profiles/${id}`, { method: 'DELETE' }),
+}
+
+export const dashboardApi = {
+  get: () => request<Dashboard>('/dashboard'),
+}
+
+export const sessionApi = {
+  list: (params: { limit?: number; offset?: number; recording_status?: string } = {}) => {
+    const query = new URLSearchParams()
+    query.set('limit', String(params.limit ?? 50))
+    query.set('offset', String(params.offset ?? 0))
+    if (params.recording_status) query.set('recording_status', params.recording_status)
+    return requestWithTotal<SessionSummary[]>(`/sessions?${query.toString()}`)
+  },
+  get: (id: string) => request<SessionDetail>(`/sessions/${id}`),
+  events: (id: string) => request<GameEvent[]>(`/sessions/${id}/events`),
+}
+
+export const recordingApi = {
+  list: (params: { limit?: number; offset?: number } = {}) => {
+    const query = new URLSearchParams()
+    query.set('limit', String(params.limit ?? 50))
+    query.set('offset', String(params.offset ?? 0))
+    return requestWithTotal<Recording[]>(`/recordings?${query.toString()}`)
+  },
+  fileUrl: (id: string) => `${apiBase}/recordings/${id}/file`,
+}
+
+export const configApi = {
+  get: () => request<ConfigPayload>('/config'),
+  update: (values: Partial<RuntimeConfig>) =>
+    request<ConfigPayload>('/config', { method: 'PATCH', body: values }),
+}
+
+export const agentApi = {
+  status: () => request<AgentStatus>('/agent/status'),
+  start: () => request<AgentCommandResult>('/agent/start', { method: 'POST' }),
+  stop: () => request<AgentCommandResult>('/agent/stop', { method: 'POST' }),
+  rescan: () => request<AgentCommandResult>('/agent/rescan', { method: 'POST' }),
+  logSources: () => request<LogDirDiscovery>('/agent/log-sources'),
+  validateLogSource: (path: string) =>
+    request<LogDirValidation>('/agent/log-sources/validate', {
+      method: 'POST',
+      body: { path },
+    }),
+  testObs: () => request<ObsTestResult>('/agent/obs/test', { method: 'POST' }),
+  setObsPassword: (password: string) =>
+    request<ObsPasswordResult>('/agent/obs/password', {
+      method: 'PUT',
+      body: { password },
+    }),
+}
+
+export const systemApi = {
+  directories: () => request<DirectoriesPayload>('/system/directories'),
+}
+
+export { apiBase, ApiError, wsUrl } from './client'

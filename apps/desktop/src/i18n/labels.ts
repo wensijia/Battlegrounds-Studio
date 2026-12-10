@@ -1,0 +1,34 @@
+import { useI18n } from 'vue-i18n'
+import { titleCase } from '../utils/format'
+
+type LabelGroup =
+  | 'logStatus'
+  | 'recording'
+  | 'analysis'
+  | 'source'
+  | 'stopReason'
+  | 'event'
+  | 'theme'
+  | 'obsMode'
+
+export function useLabels() {
+  const { t, te } = useI18n()
+
+  function label(group: LabelGroup, value: string | null | undefined): string {
+    if (!value) return '—'
+    const key = `labels.${group}.${value}`
+    return te(key) ? t(key) : titleCase(value)
+  }
+
+  return {
+    label,
+    recordingStatus: (value: string | null | undefined) => label('recording', value),
+    analysisStatus: (value: string | null | undefined) => label('analysis', value),
+    source: (value: string | null | undefined) => label('source', value),
+    stopReason: (value: string | null | undefined) => label('stopReason', value),
+    eventType: (value: string) => label('event', value),
+    logStatus: (value: string | null | undefined) => label('logStatus', value),
+    theme: (value: string | null | undefined) => label('theme', value),
+    obsMode: (value: string | null | undefined) => label('obsMode', value),
+  }
+}
