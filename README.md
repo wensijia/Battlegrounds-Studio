@@ -14,6 +14,11 @@ the game timeline to the recording. Everything stays on your machine.
   hero, recording status and an event timeline.
 - **Recordings** — playable inline, linked to the session that produced them;
   metadata (duration, size, codec, resolution, fps) is probed with ffprobe.
+- **Match analysis** — verified purchases, sells, rerolls, hero damage, combat
+  and placement events on a recording-time timeline; explainable highlight
+  scoring and candidate segments that can be edited, accepted or rejected.
+  First-place games are analyzed automatically; every session has a manual
+  re-analysis action.
 - **Profiles** — up to 8 local profiles with isolated sessions and recordings.
 - **Recovery** — restarts mark open sessions/recordings `INTERRUPTED` instead of
   leaving them stuck.
@@ -23,15 +28,20 @@ the game timeline to the recording. Everything stays on your machine.
 - **Mock mode** — explicit `BGS_OBS__MODE=mock` produces real, playable test
   videos for development without OBS.
 
-Not implemented yet: highlight detection, FFmpeg rendering, thumbnails, LLM
-commentary, TTS, and publishing. **No platform upload (including Bilibili) is
-supported.**
+Not implemented yet: FFmpeg timeline rendering/export, thumbnails, LLM
+commentary, TTS, and publishing. Highlight *candidate* detection is implemented
+but does not cut or render video files. **No platform upload (including
+Bilibili) is supported.**
 
 ## Screens
 
 | Session detail | Settings |
 | --- | --- |
 | ![Session detail](docs/images/session-detail.png) | ![Settings](docs/images/settings.png) |
+
+| Match analysis |
+| --- |
+| ![Match analysis](docs/images/session-analysis.png) |
 
 ## Quick start (Windows 11)
 
