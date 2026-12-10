@@ -68,6 +68,35 @@ Hearthstone `Power.log`, real OBS Studio 5.7.6 and a synthetic game for a full
 start→record→stop cycle (2560x1440 60 fps H.264, probed after OBS finished
 muxing). A 20-game real session campaign is still pending.
 
+## Real-game acceptance campaign (20 games)
+
+Preflight, once per machine:
+
+1. OBS is running with WebSocket enabled; store its password in Settings.
+2. `log.config` enables `Power.log` (see docs/05) and Hearthstone was restarted
+   after writing it.
+3. `.\scripts\dev-start.ps1` (no `-MockObs`) and open <http://127.0.0.1:1420>.
+4. Dashboard shows game process detected, OBS connected, and `Power.log` OK.
+
+For each of 20 games, record the session ID, start/end time, recording status,
+duration, file size and any anomaly in a table:
+
+| # | Session | Recording | Duration | Playable | Events | Notes |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | | | | | | |
+
+A game passes when:
+
+- exactly one `LOG` session is created (no duplicates, no fallback session);
+- OBS recording starts within a few seconds of game start;
+- the session ends after the game result with stop reason `GAME_ENDED`;
+- the recording is `COMPLETED`, probes with a duration, and plays start to finish;
+- the event timeline is ordered and contains at least start, turn, hero and end;
+- the recording file is still linked after an API restart.
+
+Investigate any `FAILED`/`INTERRUPTED` recording and keep its log excerpt in
+`data/logs/app.log`.
+
 ## Smoke test with screenshots
 
 ```powershell

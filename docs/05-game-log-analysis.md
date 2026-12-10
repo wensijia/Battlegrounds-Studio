@@ -17,6 +17,32 @@ Battlegrounds Studio accepts either a folder containing `Power.log` directly or 
 parent `Logs` folder; in the latter case it selects the child folder with the
 newest `Power.log`.
 
+## Enabling Power.log
+
+Hearthstone only writes `Power.log` when its diagnostic config enables it. A game
+update or Battle.net repair can remove that config, which leaves the folder with
+only `Hearthstone.log` and other low-detail logs.
+
+Create `<Hearthstone install>\log.config` (next to `Hearthstone.exe`, not inside
+`Logs\`) with:
+
+```ini
+[Power]
+LogLevel=1
+FilePrinting=true
+ConsolePrinting=false
+ScreenPrinting=false
+Verbose=true
+```
+
+Then fully exit and relaunch Hearthstone. A new
+`Logs\Hearthstone_<timestamp>\Power.log` appears once the game reaches the main
+menu. If the file is still absent, confirm the game is not writing to a different
+install and use Settings → log directory → **Use path** to point at the actual
+folder.
+
+## Discovery
+
 Discovery order (`app/agent/log_discovery.py`):
 
 1. Manual override from settings (`capture_log_dir`) — confidence 1.00.
