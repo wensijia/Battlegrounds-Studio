@@ -76,6 +76,13 @@ onMounted(() => {
       <button class="btn btn-ghost" type="button" @click="router.push('/sessions')">
         {{ t('detail.allSessions') }}
       </button>
+      <button
+        class="btn btn-ghost"
+        type="button"
+        @click="router.push(`/sessions/${sessionId}/analysis`)"
+      >
+        {{ t('detail.openAnalysis') }}
+      </button>
       <button class="btn" type="button" :disabled="loading" @click="load">
         {{ t('common.refresh') }}
       </button>

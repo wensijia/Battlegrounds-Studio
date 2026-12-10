@@ -86,6 +86,105 @@ def test_parser_identifies_battlegrounds_hero_from_entity() -> None:
     assert events[0].payload["hero_name"] == "提克特斯"
 
 
+def test_parser_emits_purchase_and_sell_from_play_blocks() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.feed(
+        "BLOCK_START BlockType=PLAY Entity=[entityName=拖动购买 id=900 zone=PLAY "
+        "zonePos=0 cardId=TB_BaconShop_DragBuy player=1] EffectCardId= "
+        "EffectIndex=0 Target=0 SubOption=-1"
+    )
+    parser.feed(
+        "TAG_CHANGE Entity=[entityName=拖动购买 id=900 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_DragBuy player=1] tag=CARD_TARGET value=30176"
+    )
+    parser.feed("BLOCK_START BlockType=POWER Entity=[id=900] EffectCardId=")
+    parser.feed(
+        "TAG_CHANGE Entity=[entityName=复活的骑兵 id=30176 zone=PLAY zonePos=4 "
+        "cardId=BG25_001 player=1] tag=CONTROLLER value=1"
+    )
+    bought = parser.feed(
+        "TAG_CHANGE Entity=[entityName=复活的骑兵 id=30176 zone=PLAY zonePos=4 "
+        "cardId=BG25_001 player=1] tag=ZONE value=HAND"
+    )
+    assert [event.event_type for event in bought] == [GameEventType.MINION_PURCHASED]
+    assert bought[0].payload["minion_card_id"] == "BG25_001"
+    assert bought[0].payload["minion_name"] == "复活的骑兵"
+
+    parser.feed(
+        "BLOCK_START BlockType=PLAY Entity=[entityName=拖动随从将其出售 id=901 zone=PLAY "
+        "zonePos=0 cardId=TB_BaconShop_DragSell player=1] EffectCardId="
+    )
+    parser.feed(
+        "TAG_CHANGE Entity=[entityName=拖动随从将其出售 id=901 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_DragSell player=1] tag=CARD_TARGET value=24758"
+    )
+    parser.feed("BLOCK_START BlockType=POWER Entity=[id=901]")
+    sold = parser.feed(
+        "TAG_CHANGE Entity=[entityName=绿色多彩幼龙 id=24758 zone=PLAY zonePos=4 "
+        "cardId=BG34_636t player=1] tag=ZONE value=SETASIDE"
+    )
+    assert [event.event_type for event in sold] == [GameEventType.MINION_SOLD]
+    assert sold[0].payload["minion_card_id"] == "BG34_636t"
+
+
+def test_parser_emits_combat_end_on_step_transition() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    started = parser.feed("BLOCK_START BlockType=ATTACK Entity=[id=1]")
+    assert [event.event_type for event in started] == [GameEventType.COMBAT_STARTED]
+    ended = parser.feed("TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_READY")
+    assert [event.event_type for event in ended][0] == GameEventType.COMBAT_ENDED
+
+
+def test_parser_emits_hero_damage_for_local_hero() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    damaged = parser.feed(
+        "TAG_CHANGE Entity=[entityName=伊特努丝 id=74 zone=PLAY zonePos=0 "
+        "cardId=BG37_HERO_301 player=1] tag=DAMAGE value=12"
+    )
+    assert [event.event_type for event in damaged] == [GameEventType.HERO_DAMAGED]
+    assert damaged[0].payload["delta"] == 12
+    assert parser.feed(
+        "TAG_CHANGE Entity=[entityName=伊特努丝 id=74 zone=PLAY zonePos=0 "
+        "cardId=BG37_HERO_301 player=1] tag=DAMAGE value=12"
+    ) == []
+
+
+def test_parser_buffers_placement_until_local_player_is_known() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    placement = parser.feed("TAG_CHANGE Entity=33492 tag=PLAYER_LEADERBOARD_PLACE value=2")
+    assert placement == []
+    result = parser.feed("TAG_CHANGE Entity=33492 tag=PLAYER_ID value=1")
+    assert [event.event_type for event in result] == [GameEventType.PLAYER_RESULT]
+    assert result[0].payload["rank"] == 2
+
+
+def test_parser_treats_win_as_first_place() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    events = parser.feed("TAG_CHANGE Entity=[id=64] tag=PLAYSTATE value=WON")
+    assert [event.event_type for event in events] == [
+        GameEventType.PLAYER_RESULT,
+        GameEventType.GAME_ENDED,
+    ]
+    assert events[0].payload["rank"] == 1
+
+
+def test_parser_ignores_duplicate_powertasklist_stream() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    assert (
+        parser.feed(
+            "D 12:00:00.0000000 PowerTaskList.DebugPrintPower() - "
+            "BLOCK_START BlockType=ATTACK Entity=[id=1]"
+        )
+        == []
+    )
+
+
 def test_parser_resets_for_next_game() -> None:
     parser = PowerLogParser()
     parser.feed("CREATE_GAME")

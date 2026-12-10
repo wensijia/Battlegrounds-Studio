@@ -33,9 +33,10 @@ multi-device capture.
 ### `game_session`
 
 `id`, `profile_id`, `device_id`, `game_mode`, `started_at`, `ended_at`,
-`result_rank`, `hero_id`, `game_build`, `recording_status`, `analysis_status`,
-`highlight_score`, `summary_json`, `source`, `confidence`, `stop_reason`,
-`error_message`, timestamps.
+`result_rank`, `hero_id`, `hero_name`, `game_build`, `recording_status`,
+`analysis_status`, `highlight_score`, `summary_json`, `log_path`,
+`log_start_offset`, `source`, `confidence`, `stop_reason`, `error_message`,
+timestamps.
 
 Indexes: `(profile_id, started_at)`, `(profile_id, ended_at)`.
 `source` is `LOG`, `PROCESS_FALLBACK` or `MANUAL`; `confidence` reflects parser
@@ -43,10 +44,14 @@ certainty (0.9 for a clean `CREATE_GAME`/`GAME_ENDED` pair, 0.5 for a fallback).
 
 ### `game_event`
 
-`id`, `session_id`, `event_type`, `event_time`, `video_time_ms`, `source`,
-`confidence`, `payload_json`, `parser_version`, `raw_line`, `created_at`.
-`raw_line` is only populated when `privacy_keep_raw_lines` is enabled. Events are
-append-only; the timeline in the UI is ordered by `event_time`, then id.
+`id`, `session_id`, `event_type`, `event_time`, `video_time_ms`,
+`recording_time_ms`, `source`, `confidence`, `payload_json`, `parser_version`,
+`raw_line`, `source_line_no`, `is_key`, `dedupe_key`, `run_id`, `created_at`.
+`raw_line` is only populated when `privacy_keep_raw_lines` is enabled.
+`recording_time_ms` is the event position inside the recording, clamped to
+`[0, recording.duration_ms]`. `(session_id, dedupe_key)` is unique so a re-run
+cannot duplicate an event. Events are append-only; the timeline is ordered by
+`event_time`, then id.
 
 ### `recording`
 
@@ -64,11 +69,21 @@ states. Source paths are preserved; generated assets live elsewhere.
 `updated_at`. Stores the last byte read per Power.log, so a restart resumes
 incrementally instead of replaying a whole game.
 
+### `analysis_run`
+
+`id` (`run_`), `profile_id`, `session_id`, `status`, `trigger_kind`,
+`parser_version`, `idempotency_key` (unique), `retry_count`, `started_at`,
+`completed_at`, `stats_json`, `error_code`, `error_message`, timestamps.
+One row per analysis attempt; `trigger_kind` is `MANUAL` or
+`AUTO_FIRST_PLACE`. A completed run is reused unless the caller forces a new one.
+
 ### `highlight`, `video_task`, `video_asset`, `review_record`
 
-Schema exists for later phases: highlight ranges and scores, render tasks with
-progress/retry, produced video assets with review status, and immutable review
-audit records. Phase 0–2 does not write to these tables.
+Phase 3 writes candidate ranges to `highlight` (`profile_id`, `start_ms`,
+`end_ms`, `score`, `highlight_type`, `title`, `reason`, `status`, `event_ids_json`,
+`confidence`, `metadata_json`, `edited_at`). Proposals are `PROPOSED`; the editor
+may set `EDITED`, `ACCEPTED` or `REJECTED`. `video_task`, `video_asset` and
+`review_record` remain reserved for later phases.
 
 ### `publish_account`, `publish_task`
 

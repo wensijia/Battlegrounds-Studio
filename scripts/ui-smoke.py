@@ -31,8 +31,11 @@ def main() -> int:
 
     sessions = api("/sessions?limit=20")
     detail_session = next(
-        (item for item in sessions if item.get("recording_status") == "COMPLETED"),
-        sessions[0] if sessions else None,
+        (item for item in sessions if item.get("analysis_status") == "COMPLETED"),
+        next(
+            (item for item in sessions if item.get("recording_status") == "COMPLETED"),
+            sessions[0] if sessions else None,
+        ),
     )
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge", headless=True)
@@ -59,6 +62,12 @@ def main() -> int:
             page.screenshot(path=OUT / "session-detail.png", full_page=True)
             print("detail h1:", page.locator("h1").first.inner_text())
             print("video elements:", page.locator("video").count())
+
+            page.goto(f"{BASE}/#/sessions/{session_id}/analysis", wait_until="networkidle")
+            page.wait_for_timeout(900)
+            page.screenshot(path=OUT / "session-analysis.png", full_page=True)
+            print("analysis h1:", page.locator("h1").first.inner_text())
+            print("segment cards:", page.locator(".segment-card").count())
 
         page.goto(f"{BASE}/#/recordings", wait_until="networkidle")
         page.wait_for_timeout(500)

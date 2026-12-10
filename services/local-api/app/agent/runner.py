@@ -117,6 +117,7 @@ class CaptureAgent:
         self._stop_due_monotonic: float | None = None
         self._stop_reason = "GAME_ENDED"
         self._pending_result: str | None = None
+        self._pending_rank: int | None = None
         self._pending_log_start = False
 
         self._parser = PowerLogParser()
@@ -450,6 +451,11 @@ class CaptureAgent:
                     await self._begin_session(SessionSource.LOG, event.confidence)
                 else:
                     logger.debug("game_started_while_active")
+            elif event.event_type is GameEventType.PLAYER_RESULT:
+                rank = event.payload.get("rank")
+                if isinstance(rank, int) and rank > 0:
+                    self._pending_rank = rank
+                logger.info("player_result", rank=rank)
             elif event.event_type is GameEventType.GAME_ENDED:
                 if self._active_session_id is not None and self._stop_due_monotonic is None:
                     values = self._config.values()
@@ -523,6 +529,12 @@ class CaptureAgent:
             confidence=confidence,
             recording_status=RecordingStatus.PENDING.value,
             analysis_status=AnalysisStatus.PENDING.value,
+            log_path=str(self._tailer.path)
+            if source is SessionSource.LOG and self._tailer is not None
+            else None,
+            log_start_offset=self._tailer.offset
+            if source is SessionSource.LOG and self._tailer is not None
+            else None,
         )
         recording = Recording(
             profile_id=profile.id,
@@ -547,6 +559,7 @@ class CaptureAgent:
         self._active_recording_id = recording_id
         self._active_source = source
         self._pending_result = None
+        self._pending_rank = None
         self._stop_due_monotonic = None
         try:
             recording_source = await self._recorder.start(session_id)
@@ -604,6 +617,7 @@ class CaptureAgent:
         session_id = self._active_session_id
         if session_id is None:
             return
+        effective_rank = result_rank if result_rank is not None else self._pending_rank
         self._stop_due_monotonic = None
         self._pending_log_start = False
         result: RecordingStopResult | None = None
@@ -656,8 +670,8 @@ class CaptureAgent:
                 if session_row is not None:
                     session_row.ended_at = ended_at
                     session_row.stop_reason = reason
-                    if result_rank is not None:
-                        session_row.result_rank = result_rank
+                    if effective_rank is not None:
+                        session_row.result_rank = effective_rank
                     session_row.recording_status = status.value
                     if self._pending_result:
                         summary = dict(session_row.summary_json or {})
@@ -683,9 +697,27 @@ class CaptureAgent:
                 else None,
             },
         )
+        if (
+            self._settings.analysis_auto_first_place
+            and effective_rank == 1
+            and status == RecordingStatus.COMPLETED
+        ):
+            try:
+                from app.services.analysis_service import AnalysisService
+
+                service = AnalysisService(
+                    self._settings, self._layout, self._session_factory
+                )
+                await asyncio.to_thread(
+                    service.analyze_session, session_id, "AUTO_FIRST_PLACE", False
+                )
+                logger.info("analysis_auto_started", session_id=session_id)
+            except Exception:
+                logger.exception("analysis_auto_failed", session_id=session_id)
         self._active_session_id = None
         self._active_recording_id = None
         self._pending_result = None
+        self._pending_rank = None
         self._stop_reason = "GAME_ENDED"
         self._state = AgentState.WAITING_FOR_GAME
 

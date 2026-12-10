@@ -42,6 +42,8 @@ class GameSession(Base, TimestampMixin):
     )
     highlight_score: Mapped[float | None] = mapped_column(Float)
     summary_json: Mapped[dict[str, Any] | None] = mapped_column()
+    log_path: Mapped[str | None] = mapped_column(Text)
+    log_start_offset: Mapped[int | None] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(
         String(32), default=SessionSource.LOG.value, nullable=False
     )
@@ -65,16 +67,24 @@ class GameEvent(Base):
     event_type: Mapped[str] = mapped_column(String(48), nullable=False)
     event_time: Mapped[datetime] = mapped_column(nullable=False)
     video_time_ms: Mapped[int | None] = mapped_column(Integer)
+    recording_time_ms: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(32), default="POWER_LOG", nullable=False)
     confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     payload_json: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
     parser_version: Mapped[str] = mapped_column(String(24), nullable=False)
     raw_line: Mapped[str | None] = mapped_column(Text)
+    source_line_no: Mapped[int | None] = mapped_column(Integer)
+    is_key: Mapped[bool] = mapped_column(default=False, nullable=False)
+    dedupe_key: Mapped[str | None] = mapped_column(String(64))
+    run_id: Mapped[str | None] = mapped_column(
+        ForeignKey("analysis_run.id", ondelete="SET NULL")
+    )
     created_at: Mapped[datetime] = mapped_column(nullable=False, default=utcnow)
 
     __table_args__ = (
         Index("ix_game_event_session_time", "session_id", "event_time"),
         Index("ix_game_event_type", "event_type"),
+        Index("ix_game_event_session_dedupe", "session_id", "dedupe_key", unique=True),
     )
 
 

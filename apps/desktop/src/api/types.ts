@@ -151,12 +151,63 @@ export interface GameEvent {
   session_id: string
   event_type: string
   event_time: string
+  recording_time_ms: number | null
   video_time_ms: number | null
   source: string
   confidence: number
   payload: Record<string, unknown>
   parser_version: string
+  is_key: boolean
+  raw_line?: string | null
   created_at: string
+}
+
+export interface Highlight {
+  id: string
+  session_id: string
+  start_ms: number
+  end_ms: number
+  duration_ms: number
+  score: number
+  category: string | null
+  highlight_type: string | null
+  title: string | null
+  reason: string | null
+  status: string
+  event_ids: string[]
+  confidence: number
+  selected: boolean
+  edited_at: string | null
+  metadata: Record<string, unknown>
+}
+
+export interface AnalysisRun {
+  id: string
+  profile_id: string
+  session_id: string
+  status: string
+  trigger_kind: string
+  parser_version: string
+  retry_count: number
+  started_at: string | null
+  completed_at: string | null
+  stats: Record<string, unknown> | null
+  error_code: string | null
+  error_message: string | null
+}
+
+export interface Analysis {
+  session_id: string
+  analysis_status: string
+  highlight_score: number
+  summary: Record<string, unknown>
+  run: AnalysisRun | null
+  highlights: Highlight[]
+}
+
+export interface ScoringRules {
+  weights: Record<string, number>
+  options: Record<string, number>
 }
 
 export interface DashboardStats {

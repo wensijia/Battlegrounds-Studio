@@ -17,9 +17,9 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-Latest local results: **28 backend tests passed**, **6 frontend tests passed**,
-ruff clean, mypy clean (53 source files), vue-tsc clean, ESLint clean, production
-build succeeds (64 modules).
+Latest local results: **40 backend tests passed**, **6 frontend tests passed**,
+ruff clean, mypy clean (62 source files), vue-tsc clean, ESLint clean, production
+build succeeds (68 modules).
 
 ## Backend coverage
 
@@ -32,6 +32,9 @@ build succeeds (64 modules).
 | `tests/test_obs_recorder.py` | OBS finalize race: ffprobe polling waits for a stable, playable file before marking a recording complete |
 | `tests/test_log_discovery.py` | timestamped launch folders are watched before `Power.log` exists; a folder with the log wins; direct layout is not mistaken for a session folder |
 | `tests/test_runner_offsets.py` | live-game rewind: `CREATE_GAME` is used when no terminal marker follows, finished games are not replayed |
+| `tests/test_scoring.py` | explainable segment scoring, merge, recording bounds, empty timeline |
+| `tests/test_analysis_api.py` | analyze → timeline/highlights, segment PATCH, idempotent run, forced re-analysis |
+| `tests/test_auto_analysis.py` | rank-1 completed session triggers `AUTO_FIRST_PLACE` analysis automatically |
 
 Tests use a temporary data root, a disabled agent, and mock OBS. They never touch
 the developer's real database.

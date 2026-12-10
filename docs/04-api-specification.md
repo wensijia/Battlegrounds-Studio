@@ -94,6 +94,22 @@ disconnected, Power.log missing.
 
 Sessions from another profile return 404, never another profile's data.
 
+## Analysis
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/sessions/{id}/analysis` | session, latest `analysis_run`, segments, summary |
+| GET | `/sessions/{id}/timeline` | events with `recording_time_ms`, `is_key` |
+| GET | `/sessions/{id}/highlights` | candidate segments for the session |
+| POST | `/sessions/{id}/analyze` | body `{force}`; manual trigger, idempotent unless forced |
+| GET | `/analysis/runs/{run_id}` | persisted run status, stats and error |
+| GET | `/analysis/rules` | active scoring weights and segment options |
+| GET | `/events/{id}` | single event with raw line when retained |
+| PATCH | `/highlights/{id}` | `{start_ms, end_ms, status}`; clamps to recording bounds |
+
+Analysis never mutates the raw recording. Events are scoped through the session's
+profile; cross-profile IDs return 404.
+
 ## Recordings
 
 | Method | Path | Notes |

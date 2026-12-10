@@ -16,6 +16,12 @@ export const router = createRouter({
       meta: { title: 'Sessions' },
     },
     {
+      path: '/sessions/:id/analysis',
+      name: 'session-analysis',
+      component: () => import('./views/SessionAnalysisView.vue'),
+      meta: { title: 'Analysis' },
+    },
+    {
       path: '/sessions/:id',
       name: 'session-detail',
       component: () => import('./views/SessionDetailView.vue'),

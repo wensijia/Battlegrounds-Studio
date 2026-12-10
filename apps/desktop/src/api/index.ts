@@ -2,11 +2,14 @@ import { apiBase, request, requestWithTotal } from './client'
 import type {
   AgentCommandResult,
   AgentStatus,
+  Analysis,
+  AnalysisRun,
   ConfigPayload,
   Dashboard,
   DirectoriesPayload,
   GameEvent,
   Health,
+  Highlight,
   LogDirDiscovery,
   LogDirValidation,
   ObsPasswordResult,
@@ -55,6 +58,24 @@ export const sessionApi = {
   },
   get: (id: string) => request<SessionDetail>(`/sessions/${id}`),
   events: (id: string) => request<GameEvent[]>(`/sessions/${id}/events`),
+}
+
+export const analysisApi = {
+  get: (sessionId: string) => request<Analysis>(`/sessions/${sessionId}/analysis`),
+  timeline: (sessionId: string) => request<GameEvent[]>(`/sessions/${sessionId}/timeline`),
+  run: (sessionId: string, force = true) =>
+    request<AnalysisRun>(`/sessions/${sessionId}/analyze`, {
+      method: 'POST',
+      body: { force },
+    }),
+  updateHighlight: (
+    highlightId: string,
+    body: { start_ms?: number; end_ms?: number; status?: string },
+  ) =>
+    request<Highlight>(`/highlights/${highlightId}`, {
+      method: 'PATCH',
+      body,
+    }),
 }
 
 export const recordingApi = {

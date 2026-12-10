@@ -3,6 +3,36 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased] — Phase 3 match analysis
+
+### Added
+
+- Conservative parser `power-log/1.1`: purchases (`TB_BaconShop_DragBuy`), sells
+  (`TB_BaconShop_DragSell`), shop rerolls, local hero damage, combat end,
+  placement/result, and duplicate `PowerTaskList` suppression. Only patterns
+  verified against real logs are emitted; the placeholder hero
+  `TB_BaconShop_HERO_PH` is ignored.
+- Analysis pipeline under `services/local-api/app/analysis/`: recording-time
+  timeline mapping, key-event detector, explainable weighted scoring, and
+  segment merging/bounds enforcement.
+- `analysis_run` table plus timeline/scoring columns on `game_event` and profile
+  scoping, segment metadata and statuses on `highlight`.
+- Analysis API: session analysis/timeline/highlights, event detail, manual
+  re-analysis, run status, scoring rules, and segment start/end/status editing.
+- Automatic analysis after a first-place (`result_rank = 1`) game with a
+  completed recording; manual re-analysis remains available for every session.
+- Vue analysis view (`#/sessions/:id/analysis`) with timeline, key events,
+  score, candidate segments, editable ranges and accept/reject.
+- Tests for parser purchase/sell/combat/placement, scoring, analysis API,
+  idempotency/force, and automatic first-place analysis. Backend suite is 40
+  tests; frontend suite is 6.
+
+### Changed
+
+- `game_session` now records `log_path` and `log_start_offset` for new sessions
+  so the source log of a session can be audited.
+- Session detail links to the analysis view.
+
 ## [0.1.0] - 2026-12-10
 
 Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.

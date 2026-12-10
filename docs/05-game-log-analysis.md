@@ -88,7 +88,7 @@ continues where it stopped.
 
 ## Parser contract
 
-`PowerLogParser.version = "power-log/1.0"`. Each `ParsedEvent` carries an event
+`PowerLogParser.version = "power-log/1.1"`. Each `ParsedEvent` carries an event
 type, a payload, a confidence, and optionally the raw line. Only stable markers
 are interpreted:
 
@@ -100,10 +100,23 @@ are interpreted:
 | `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
 | `tag=STATE value=COMPLETE` | `GAME_ENDED` | 0.80 |
 | `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
-| `Player ... CardID=*HERO*` | `HERO_IDENTIFIED` | 0.60 |
+| `STEP` leaves combat to `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragBuy` + target to `HAND` | `MINION_PURCHASED` | 0.80 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragSell` + target to `SETASIDE` | `MINION_SOLD` | 0.80 |
+| `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
+| `TAG_CHANGE` local hero `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
+| `PLAYER_LEADERBOARD_PLACE` confirmed for local player | `PLAYER_RESULT` | 0.80 |
+| `PLAYSTATE=WON` with no placement | `PLAYER_RESULT` rank 1 | 0.85 |
+| `FULL_ENTITY` + `HERO_ENTITY` (real BG hero) | `HERO_IDENTIFIED` | 0.70 |
+| `Player ... CardID=*HERO*` (synthetic fallback) | `HERO_IDENTIFIED` | 0.60 |
 
 Rules:
 
+- Lines containing `PowerTaskList.DebugPrintPower()` are ignored because the log
+  repeats each GameState line in that task-list stream.
+- `TB_BaconShop_DragBuy_Spell` is not counted as a normal purchase; it is a
+  hero-power/spell variant that can target other players' minions.
+- `TB_BaconShop_HERO_PH` placeholder heroes are ignored.
 - Lines before `CREATE_GAME` are ignored.
 - After `GAME_ENDED`, further lines are ignored until a new `CREATE_GAME`.
 - Repeated turns/steps are suppressed; `GAME_ENDED` is emitted at most once.

@@ -116,9 +116,12 @@ pnpm --dir apps\desktop build
 
 ## Status
 
-Phase 0 (foundation), Phase 1 (profiles/workbench) and Phase 2 (game detection,
-log reading, OBS recording, session linkage, recovery) are implemented and
-verified with real OBS and `Power.log` files. Known gaps:
+Phase 0 (foundation), Phase 1 (profiles/workbench), Phase 2 (game detection,
+log reading, OBS recording, session linkage, recovery) and Phase 3 (verified
+match events, recording-time timeline, explainable highlight scoring and
+candidate segments) are implemented. Phase 3 analysis is automatic after a
+first-place game and can be triggered manually from the session analysis page.
+Verified with real OBS and `Power.log` files. Known gaps:
 
 - One short real-OBS capture is verified; the 20-game real-match acceptance
   campaign is still pending.

@@ -84,6 +84,7 @@ class Settings(BaseSettings):
     log_json: bool = False
     auto_migrate: bool = True
     serve_frontend: bool = True
+    analysis_auto_first_place: bool = True
     cors_origins: list[str] = Field(
         default_factory=lambda: [
             "http://127.0.0.1:5173",

@@ -19,17 +19,28 @@ class Highlight(Base, TimestampMixin):
     session_id: Mapped[str] = mapped_column(
         ForeignKey("game_session.id", ondelete="CASCADE"), nullable=False
     )
+    profile_id: Mapped[str | None] = mapped_column(
+        ForeignKey("user_profile.id", ondelete="CASCADE")
+    )
     start_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     end_ms: Mapped[int] = mapped_column(Integer, nullable=False)
     score: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     category: Mapped[str | None] = mapped_column(String(48))
+    highlight_type: Mapped[str | None] = mapped_column(String(48))
     title: Mapped[str | None] = mapped_column(String(200))
     explanation: Mapped[str | None] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default="PROPOSED", nullable=False)
+    event_ids_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     selected: Mapped[bool] = mapped_column(default=True, nullable=False)
+    edited_at: Mapped[datetime | None] = mapped_column()
     metadata_json: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
 
-    __table_args__ = (Index("ix_highlight_session_score", "session_id", "score"),)
+    __table_args__ = (
+        Index("ix_highlight_session_score", "session_id", "score"),
+        Index("ix_highlight_profile_session", "profile_id", "session_id"),
+    )
 
 
 class VideoTask(Base, TimestampMixin):

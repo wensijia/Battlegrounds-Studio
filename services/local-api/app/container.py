@@ -17,6 +17,7 @@ from app.core.events import EventBus
 from app.core.logging import get_logger
 from app.core.paths import StorageLayout
 from app.models.base import utcnow
+from app.services.analysis_service import AnalysisService
 from app.services.config_service import ConfigService
 from app.services.dashboard_service import DashboardService
 from app.services.profile_service import ProfileService
@@ -51,6 +52,7 @@ class AppContainer:
     profiles: ProfileService
     config: ConfigService
     sessions: SessionService
+    analysis: AnalysisService
     system: SystemService
     dashboard: DashboardService
     recorder: Recorder
@@ -73,6 +75,7 @@ def build_container(settings: Settings) -> AppContainer:
     profiles.ensure_default()
     config = ConfigService(session_factory, settings)
     sessions = SessionService(session_factory)
+    analysis = AnalysisService(settings, layout, session_factory)
     system = SystemService(settings, layout)
     recorder = Recorder(settings)
     agent = CaptureAgent(
@@ -100,6 +103,7 @@ def build_container(settings: Settings) -> AppContainer:
         profiles=profiles,
         config=config,
         sessions=sessions,
+        analysis=analysis,
         system=system,
         dashboard=dashboard,
         recorder=recorder,

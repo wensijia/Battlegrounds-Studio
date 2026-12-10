@@ -11,6 +11,15 @@ from app.schemas.agent import (
     ObsStatusOut,
     ObsTestOut,
 )
+from app.schemas.analysis import (
+    AnalysisOut,
+    AnalysisRequest,
+    AnalysisRunOut,
+    HighlightOut,
+    HighlightUpdate,
+    ScoringRulesOut,
+    TimelineEventOut,
+)
 from app.schemas.common import (
     ApiInfo,
     DirectoryInfo,
@@ -32,6 +41,9 @@ from app.schemas.profile import ProfileCreate, ProfileList, ProfileOut, ProfileU
 __all__ = [
     "AgentCommandResult",
     "AgentStatusOut",
+    "AnalysisOut",
+    "AnalysisRequest",
+    "AnalysisRunOut",
     "ApiInfo",
     "ConfigOut",
     "ConfigUpdate",
@@ -44,6 +56,8 @@ __all__ = [
     "ErrorEnvelope",
     "GameEventOut",
     "HealthResponse",
+    "HighlightOut",
+    "HighlightUpdate",
     "LogDirCandidate",
     "LogDirDiscoveryOut",
     "LogDirValidateRequest",
@@ -59,6 +73,8 @@ __all__ = [
     "ProfileUpdate",
     "RecordingOut",
     "RuntimeConfig",
+    "ScoringRulesOut",
     "SessionDetail",
     "SessionSummary",
+    "TimelineEventOut",
 ]

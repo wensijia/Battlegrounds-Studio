@@ -5,6 +5,8 @@ type LabelGroup =
   | 'logStatus'
   | 'recording'
   | 'analysis'
+  | 'highlightStatus'
+  | 'analysisTrigger'
   | 'source'
   | 'stopReason'
   | 'event'
@@ -24,6 +26,8 @@ export function useLabels() {
     label,
     recordingStatus: (value: string | null | undefined) => label('recording', value),
     analysisStatus: (value: string | null | undefined) => label('analysis', value),
+    highlightStatus: (value: string | null | undefined) => label('highlightStatus', value),
+    analysisTrigger: (value: string | null | undefined) => label('analysisTrigger', value),
     source: (value: string | null | undefined) => label('source', value),
     stopReason: (value: string | null | undefined) => label('stopReason', value),
     eventType: (value: string) => label('event', value),

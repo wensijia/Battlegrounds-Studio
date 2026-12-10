@@ -36,8 +36,9 @@ is written to SQLite before a WebSocket notification is published.
 | `app/core/events.py` | In-process fan-out to WebSocket clients |
 | `app/models/` | SQLAlchemy 2 models for all section-9 tables |
 | `app/schemas/` | Pydantic request/response models |
-| `app/services/` | Profiles, config, sessions, dashboard, directory statistics |
+| `app/services/` | Profiles, config, sessions, dashboard, directory statistics, analysis runs |
 | `app/agent/` | Capture loop and adapters for process, log and OBS |
+| `app/analysis/` | Timeline mapping, event detector, scoring rules, segment generation |
 | `app/api/` | Routers, dependencies, WebSocket endpoint |
 | `app/container.py` | Composition root: settings → engine → services → agent |
 | `app/main.py` | App factory, lifespan, error envelope, SPA hosting |
