@@ -180,7 +180,7 @@ export default {
     AGENT_DISABLED: '采集代理已在配置中禁用。',
     AGENT_NOT_RUNNING: '采集代理未运行。',
     OBS_DISCONNECTED: 'OBS 未连接。游戏会被检测到，但不会录制。',
-    LOG_NOT_FOUND: '未找到 Power.log。请配置炉石日志目录。',
+    LOG_NOT_FOUND: '尚未找到 Power.log；进入一局游戏后会自动生成。若一直不生成，请检查炉石的 log.config 或手动指定日志目录。',
   },
   sessions: {
     eyebrow: '采集历史',

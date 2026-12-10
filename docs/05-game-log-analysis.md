@@ -62,6 +62,14 @@ Each game launch creates a new timestamped folder. When the agent sees the game
 process appear after being absent, it invalidates the cache (`rescan()`) so the
 new folder is selected instead of the previous game's file.
 
+The launch folder itself is created before `Power.log`; the agent therefore
+selects and watches the newest timestamped folder even while the log is still
+absent, and attaches within one poll (0.5 s) when the game starts writing.
+If the app is restarted during a live game, the tailer rewinds from its stored
+offset to the current game's `CREATE_GAME` line instead of silently starting at
+EOF; a finished game (terminal `PLAYSTATE`/`STATE` marker after the last
+`CREATE_GAME`) is still skipped.
+
 ## Incremental reading
 
 `PowerLogTailer`:

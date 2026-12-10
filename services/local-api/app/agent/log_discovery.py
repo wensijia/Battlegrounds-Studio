@@ -159,30 +159,33 @@ def _drive_log_dirs() -> list[tuple[Path, str, float]]:
 
 
 def _latest_session_dir(base: Path) -> Path | None:
-    """Return the newest ``Logs/<session>/`` folder that contains Power.log.
+    """Return the current ``Logs/<session>/`` folder for a timestamped layout.
 
     Current Hearthstone builds write each launch into its own timestamped
-    subfolder instead of putting Power.log directly in the Logs directory.
+    subfolder instead of putting Power.log directly in the Logs directory.  The
+    folder exists before ``Power.log`` does (the game creates it on launch and
+    the log on game start), so the newest folder is returned even while the
+    file is still absent.  That lets the agent watch the right path and attach
+    immediately instead of waiting for the next discovery pass.
     """
     try:
         if not base.is_dir() or (base / "Power.log").is_file():
             return None
-        best: Path | None = None
-        best_mtime = -1.0
-        for child in base.iterdir():
-            if not child.is_dir():
-                continue
-            log_file = child / "Power.log"
+        children = [child for child in base.iterdir() if child.is_dir()]
+        if not children:
+            return None
+        with_power: list[tuple[float, Path]] = []
+        for child in children:
             try:
-                if not log_file.is_file():
-                    continue
-                mtime = log_file.stat().st_mtime
+                mtime = (child / "Power.log").stat().st_mtime
             except OSError:
                 continue
-            if mtime > best_mtime:
-                best = child
-                best_mtime = mtime
-        return best
+            with_power.append((mtime, child))
+        if with_power:
+            return max(with_power, key=lambda item: item[0])[1]
+        timestamped = [child for child in children if child.name.startswith("Hearthstone_")]
+        candidates = timestamped or children
+        return max(candidates, key=lambda child: child.stat().st_mtime)
     except OSError:
         return None
 

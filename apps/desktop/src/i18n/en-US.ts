@@ -182,7 +182,7 @@ export default {
     AGENT_DISABLED: 'Capture agent is disabled by configuration.',
     AGENT_NOT_RUNNING: 'Capture agent is not running.',
     OBS_DISCONNECTED: 'OBS is not connected. Games will be detected but not recorded.',
-    LOG_NOT_FOUND: 'Power.log was not found. Configure the Hearthstone log directory.',
+    LOG_NOT_FOUND: 'Power.log is not here yet; it appears when a game starts. If it never appears, check Hearthstone\'s log.config or set the log folder manually.',
   },
   sessions: {
     eyebrow: 'Capture history',

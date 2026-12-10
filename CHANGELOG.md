@@ -46,7 +46,12 @@ Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
     registry/Steam/Program Files fallbacks, a shallow drive scan, and
     per-launch timestamped session folders.
   - Incremental, rotation/truncation-safe `Power.log` tailer with persisted
-    offsets in `log_source_state`; first read starts at EOF to avoid replay.
+    offsets in `log_source_state`; first read starts at EOF to avoid replay. If a
+    restart lands while a game is still live, the tailer rewinds to that game's
+    `CREATE_GAME` line so the session and OBS recording are not lost.
+  - Log discovery watches the newest timestamped launch folder even before
+    `Power.log` exists (the game creates the folder first), so a game start is
+    picked up within one poll instead of waiting for a rescan.
   - Versioned conservative parser (`power-log/1.0`) for game start/end, turns,
     phases, combat, and hero identification with per-event confidence.
   - obs-websocket 5.x client (Hello/Identify auth, correlated requests,
@@ -61,7 +66,7 @@ Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
 
 ### Verification
 
-- Backend: 21 pytest tests pass; ruff and mypy (53 files) are clean.
+- Backend: 27 pytest tests pass; ruff and mypy (53 files) are clean.
 - Frontend: 6 Vitest tests pass; vue-tsc, ESLint and the production build pass.
 - End-to-end with mock OBS: real `Power.log` discovery/tailing on a live
   Hearthstone install and a synthetic game produced a `LOG` session with six

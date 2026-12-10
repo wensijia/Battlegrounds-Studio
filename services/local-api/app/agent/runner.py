@@ -50,6 +50,36 @@ def detect_process(names: list[str]) -> str | None:
     return None
 
 
+def live_game_offset(path: Path) -> int | None:
+    """Return the byte offset of the CREATE_GAME line of a game still in progress.
+
+    ``Power.log`` also contains finished games. Rewinding to the last
+    ``CREATE_GAME`` is only safe when no terminal ``PLAYSTATE``/``STATE`` marker
+    follows it; otherwise the agent would replay a completed game as a new
+    session.
+    """
+    try:
+        data = path.read_bytes()
+    except OSError:
+        return None
+    start = -1
+    end = -1
+    offset = 0
+    for line in data.splitlines(keepends=True):
+        if b"CREATE_GAME" in line:
+            start = offset
+        terminal_playstate = b"tag=PLAYSTATE" in line and (
+            b"value=WON" in line or b"value=LOST" in line or b"value=TIED" in line
+        )
+        terminal_state = b"tag=STATE" in line and b"value=COMPLETE" in line
+        if terminal_playstate or terminal_state:
+            end = offset
+        offset += len(line)
+    if start >= 0 and start > end:
+        return start
+    return None
+
+
 class CaptureAgent:
     def __init__(
         self,
@@ -311,7 +341,8 @@ class CaptureAgent:
             self._log_status = LogStatus.MISSING
             self._log_detail = (
                 f"{path.name} not found in {path.parent}. "
-                "Start Hearthstone with verbose logging enabled."
+                "It is created when a game starts; if it never appears, enable "
+                "verbose logging in Hearthstone's log.config."
             )
             self._tailer = None
             return
@@ -328,8 +359,17 @@ class CaptureAgent:
                 ).first()
         except Exception:
             logger.exception("log_state_load_failed", path=str(path))
+        live_offset = live_game_offset(path)
         if stored is not None:
             offset = stored.offset_bytes
+            # A restart in the middle of a game can leave the stored offset at
+            # EOF, after the CREATE_GAME line. Rewind to the current game's
+            # first line so the session and OBS recording are not missed.
+            if live_offset is not None and live_offset < offset:
+                offset = live_offset
+                logger.info("log_tailer_rewind", path=str(path), offset=offset)
+        elif live_offset is not None:
+            offset = live_offset
         else:
             try:
                 offset = path.stat().st_size
