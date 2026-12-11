@@ -3,6 +3,30 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-11
+
+### Added
+
+- Diagnostics log page (`#/logs`) backed by `GET /api/v1/logs`; the rolling
+  `app.log` is now JSON so entries can be filtered by level and keyword, with
+  auto-refresh and raw-line tooltips.
+- Soft-delete for bad session records (`DELETE /api/v1/sessions/{id}`) with
+  delete controls in the session list and detail views. Raw recordings are
+  never removed from disk.
+- Regression tests for session deletion and log parsing/filtering; backend
+  suite is 44 tests, frontend suite is 6.
+
+### Changed
+
+- Version bumped to `0.3.0` for the diagnostics module.
+- Recording metadata now exposes `file_exists`; missing files show a clear
+  warning instead of an empty player.
+
+### Fixed
+
+- Windows `ConnectionResetError` shutdown noise from asyncio is ignored by the
+  API loop and filtered out of the diagnostics view.
+
 ## [0.2.0] - 2026-12-11
 
 ### Added
@@ -23,14 +47,6 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   completed recording; manual re-analysis remains available for every session.
 - Vue analysis view (`#/sessions/:id/analysis`) with timeline, key events,
   score, candidate segments, editable ranges and accept/reject.
-- Diagnostics log page (`#/logs`) backed by `GET /api/v1/logs`; the rolling
-  `app.log` is now JSON so entries can be filtered by level and keyword.
-- Soft-delete for bad session records (`DELETE /api/v1/sessions/{id}`) with
-  delete controls in the session list and detail views. Raw recordings are
-  never removed from disk.
-- Tests for parser purchase/sell/combat/placement, scoring, analysis API,
-  idempotency/force, automatic first-place analysis, session deletion and log
-  filtering. Backend suite is 44 tests; frontend suite is 6.
 
 ### Changed
 

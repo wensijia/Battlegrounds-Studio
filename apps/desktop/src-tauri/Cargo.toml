@@ -1,6 +1,6 @@
 [package]
 name = "battlegrounds-studio"
-version = "0.2.0"
+version = "0.3.0"
 description = "Battlegrounds Studio desktop shell"
 authors = ["Battlegrounds Studio"]
 edition = "2021"
