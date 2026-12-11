@@ -47,8 +47,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
-        configure_logging(app_settings)
+        # Alembic's fileConfig() replaces the root handlers during
+        # build_container(), so logging must be configured afterwards or the
+        # application log would be silently discarded.
         container = build_container(app_settings)
+        configure_logging(app_settings)
         _app.state.container = container
         container.events.bind_loop(asyncio.get_running_loop())
         logger.info(

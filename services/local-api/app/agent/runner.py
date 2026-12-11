@@ -128,6 +128,7 @@ class CaptureAgent:
         self._log_size = 0
         self._last_line_at: datetime | None = None
         self._discovery_at = 0.0
+        self._live_check_at = 0.0
         self._selected: LogDirCandidate | None = None
 
         self._process_name: str | None = None
@@ -361,6 +362,10 @@ class CaptureAgent:
         except Exception:
             logger.exception("log_state_load_failed", path=str(path))
         live_offset = live_game_offset(path)
+        try:
+            created_at = path.stat().st_ctime
+        except OSError:
+            created_at = 0.0
         if stored is not None:
             offset = stored.offset_bytes
             # A restart in the middle of a game can leave the stored offset at
@@ -373,9 +378,20 @@ class CaptureAgent:
             offset = live_offset
         else:
             try:
-                offset = path.stat().st_size
+                size = path.stat().st_size
             except OSError:
+                size = 0
+            # Power.log is created when a match starts. If the agent attaches
+            # while the file is still small, start at the beginning instead of
+            # EOF so the CREATE_GAME line is never skipped. A large file is a
+            # completed match (or a reconnect dump) and must not be replayed.
+            if size <= 2 * 1024 * 1024 and time.time() - created_at < 300:
                 offset = 0
+                logger.info(
+                    "log_tailer_fresh_start", path=str(path), size=size
+                )
+            else:
+                offset = size
         if offset > 0:
             logger.info("log_tailer_start", path=str(path), offset=offset)
         return PowerLogTailer(
@@ -388,6 +404,32 @@ class CaptureAgent:
         if self._tailer is None:
             return
         result = self._tailer.poll()
+        if (
+            result.lines
+            and self._active_session_id is None
+            and time.monotonic() - self._live_check_at >= 3
+        ):
+            self._live_check_at = time.monotonic()
+            live_offset = live_game_offset(self._tailer.path)
+            if live_offset is not None and live_offset < self._tailer.offset:
+                # The agent attached after CREATE_GAME (eg. the file appeared
+                # late or was unreadable). Rewind and replay the live match so
+                # the session and OBS recording are not lost.
+                logger.warning(
+                    "log_late_attach",
+                    path=str(self._tailer.path),
+                    offset=live_offset,
+                    previous_offset=self._tailer.offset,
+                )
+                self._tailer = PowerLogTailer(
+                    self._tailer.path,
+                    offset=live_offset,
+                    max_bytes_per_poll=self._settings.agent.catchup_max_bytes,
+                )
+                self._parser.reset()
+                self._log_status = LogStatus.OK
+                self._log_detail = None
+                return
         if result.error:
             if self._log_path and not self._log_path.exists():
                 self._log_status = LogStatus.MISSING
