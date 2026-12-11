@@ -1,11 +1,13 @@
-# 04 — API Specification
+> **中文** · [English](04-api-specification.en.md)
 
-Base URL: `http://127.0.0.1:8787/api/v1`. OpenAPI: `/docs`, schema:
-`/openapi.json`. All endpoints are local-only and bound to loopback by default.
+# 04 — API 规范
 
-## Envelope and errors
+基础 URL：`http://127.0.0.1:8787/api/v1`。OpenAPI：`/docs`，schema：
+`/openapi.json`。所有端点仅限本地，默认绑定到回环地址。
 
-Successful responses return their resource directly. Errors always use:
+## 信封与错误
+
+成功响应直接返回资源本身。错误始终使用以下格式：
 
 ```json
 {
@@ -18,44 +20,43 @@ Successful responses return their resource directly. Errors always use:
 }
 ```
 
-`X-Request-ID` is echoed on every response and included in error bodies. Common
-codes: `NOT_FOUND` (404), `PROFILE_NAME_TAKEN` (409),
-`PROFILE_LIMIT_REACHED` (409), `NO_ACTIVE_PROFILE` (404), `VALIDATION_ERROR`
-(422), `PATH_OUTSIDE_DATA_ROOT` (400), `UNAVAILABLE` (503), `INTERNAL_ERROR` (500).
+`X-Request-ID` 会在每个响应中回显，并包含在错误响应体里。常见错误码：`NOT_FOUND`
+（404）、`PROFILE_NAME_TAKEN`（409）、`PROFILE_LIMIT_REACHED`（409）、
+`NO_ACTIVE_PROFILE`（404）、`VALIDATION_ERROR`（422）、`PATH_OUTSIDE_DATA_ROOT`
+（400）、`UNAVAILABLE`（503）、`INTERNAL_ERROR`（500）。
 
-`422` bodies include `details.errors` from pydantic. The desktop client maps a
-network failure to `API_UNREACHABLE`.
+`422` 响应体包含来自 pydantic 的 `details.errors`。桌面客户端会把网络故障映射为
+`API_UNREACHABLE`。
 
-## Health and metadata
+## 健康与元数据
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/health` | `status`, `version`, `time`, `database`, `data_root`, `agent_running`, `obs_mode` |
-| GET | `/system/directories` | data root plus folder rows: key, path, exists, files, bytes |
+| GET | `/health` | `status`、`version`、`time`、`database`、`data_root`、`agent_running`、`obs_mode` |
+| GET | `/system/directories` | 数据根目录以及文件夹行：key、path、exists、files、bytes |
 
-## Profiles
+## 档案
 
-| Method | Path | Body / Notes |
+| 方法 | 路径 | 请求体 / 说明 |
 | --- | --- | --- |
 | GET | `/profiles` | `{items, active_profile_id, max_profiles}` |
-| POST | `/profiles` | `{display_name}` → 201; first profile becomes active; max 8 |
+| POST | `/profiles` | `{display_name}` → 201；第一个档案会成为活动档案；最多 8 个 |
 | GET | `/profiles/{id}` | |
 | PATCH | `/profiles/{id}` | `{display_name?}` |
-| POST | `/profiles/{id}/activate` | activates and returns the profile |
-| DELETE | `/profiles/{id}` | soft delete; recordings are preserved |
+| POST | `/profiles/{id}/activate` | 激活并返回该档案 |
+| DELETE | `/profiles/{id}` | 软删除；录像会保留 |
 
-Names are trimmed, 1–80 characters, unique case-insensitively among live
-profiles. Deleting the active profile activates another live profile when one
-exists.
+名称会去除首尾空白，长度 1–80 个字符，在存续档案中不区分大小写唯一。删除活动档案时，
+如果还有其他存续档案，会激活其中一个。
 
-## Configuration
+## 配置
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/config` | `{values, defaults, editable, environment, data_root, obs_mode, agent_enabled}` |
-| PATCH | `/config` | flat object; only supplied keys change |
+| PATCH | `/config` | 扁平对象；只修改提供的键 |
 
-Editable keys and defaults:
+可编辑的键与默认值：
 
 ```json
 {
@@ -70,105 +71,100 @@ Editable keys and defaults:
 }
 ```
 
-`capture_log_dir` must be an absolute existing directory; otherwise the API
-returns 400 `PATH_OUTSIDE_DATA_ROOT` (the code is reused for external-path
-validation). Changing it triggers a log-source rescan and a `config.updated`
-event.
+`capture_log_dir` 必须是已存在的绝对目录；否则 API 返回 400 `PATH_OUTSIDE_DATA_ROOT`
+（该错误码也复用于外部路径校验）。修改它会触发日志源重新扫描，并发出 `config.updated`
+事件。
 
-## Dashboard
+## 仪表盘
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/dashboard` | profile, profiles_total, stats, agent status, disk usage, recent sessions/recordings, warnings |
+| GET | `/dashboard` | profile、profiles_total、stats、代理状态、磁盘占用、最近的对局/录像、警告 |
 
-Warnings are human-readable strings: no profile, agent disabled/not running, OBS
-disconnected, Power.log missing.
+警告是便于人阅读的字符串：没有档案、代理被禁用/未运行、OBS 未连接、缺少 Power.log。
 
-## Sessions
+## 对局
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/sessions?limit=25&offset=0&status=` | array; total in `X-Total-Count`; scoped to active profile |
-| GET | `/sessions/{id}` | adds `recording`, `event_counts`, `highlights` |
-| GET | `/sessions/{id}/events` | ordered `GameEventOut[]` |
-| DELETE | `/sessions/{id}?delete_files=false` | soft-deletes the session; optional `delete_files=true` removes only the finalized recording file |
+| GET | `/sessions?limit=25&offset=0&status=` | 数组；总数在 `X-Total-Count` 中；限定为活动档案 |
+| GET | `/sessions/{id}` | 额外包含 `recording`、`event_counts`、`highlights` |
+| GET | `/sessions/{id}/events` | 有序的 `GameEventOut[]` |
+| DELETE | `/sessions/{id}?delete_files=false` | 软删除该对局；可选 `delete_files=true` 仅移除已定稿的录像文件 |
 
-Sessions from another profile return 404, never another profile's data.
+属于其他档案的对局返回 404，绝不返回其他档案的数据。
 
-## Analysis
+## 分析
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/sessions/{id}/analysis` | session, latest `analysis_run`, segments, summary |
-| GET | `/sessions/{id}/timeline` | events with `recording_time_ms`, `is_key` |
-| GET | `/sessions/{id}/highlights` | candidate segments for the session |
-| POST | `/sessions/{id}/analyze` | body `{force}`; manual trigger, idempotent unless forced |
-| GET | `/analysis/runs/{run_id}` | persisted run status, stats and error |
-| GET | `/analysis/rules` | active scoring weights and segment options |
-| GET | `/events/{id}` | single event with raw line when retained |
-| PATCH | `/highlights/{id}` | `{start_ms, end_ms, status}`; clamps to recording bounds |
+| GET | `/sessions/{id}/analysis` | 对局、最新的 `analysis_run`、片段、摘要 |
+| GET | `/sessions/{id}/timeline` | 带 `recording_time_ms`、`is_key` 的事件 |
+| GET | `/sessions/{id}/highlights` | 该对局的候选片段 |
+| POST | `/sessions/{id}/analyze` | 请求体 `{force}`；手动触发，未强制时幂等 |
+| GET | `/analysis/runs/{run_id}` | 持久化的运行状态、统计与错误 |
+| GET | `/analysis/rules` | 当前的评分权重与片段选项 |
+| GET | `/events/{id}` | 单个事件；若保留了原始行则一并返回 |
+| PATCH | `/highlights/{id}` | `{start_ms, end_ms, status}`；会限制在录像边界内 |
 
-Analysis never mutates the raw recording. Events are scoped through the session's
-profile; cross-profile IDs return 404.
+分析绝不会修改原始录像。事件通过对局所属的档案进行范围限定；跨档案的 ID 返回 404。
 
-## Diagnostics
+## 诊断
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/logs?limit=300&level=ERROR&q=` | tail of the JSON `app.log`; newest first; `level` is `INFO`, `WARNING`, or `ERROR` |
+| GET | `/logs?limit=300&level=ERROR&q=` | JSON 格式 `app.log` 的尾部；最新在前；`level` 取值为 `INFO`、`WARNING` 或 `ERROR` |
 
-## Recordings
+## 录像
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/recordings` | active profile only |
+| GET | `/recordings` | 仅活动档案 |
 | GET | `/recordings/{id}` | |
-| GET | `/recordings/{id}/file` | `FileResponse`, correct media type, range-friendly |
+| GET | `/recordings/{id}/file` | `FileResponse`，正确的媒体类型，支持 Range 请求 |
 
-Only paths inside the configured data root are served. Missing files return a
-404 envelope, not a directory listing.
+仅提供已配置数据根目录内的路径。文件缺失时返回 404 信封，而不是目录列表。
 
-## Capture agent
+## 采集代理
 
-| Method | Path | Notes |
+| 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| GET | `/agent/status` | running, state, process detection, OBS block, log_source block |
-| POST | `/agent/start` | 409 when the agent is disabled by configuration |
-| POST | `/agent/stop` | stops the loop; active session is finalized |
-| POST | `/agent/rescan` | invalidates the log-folder cache |
-| GET | `/agent/log-sources` | current selection plus ranked candidates |
+| GET | `/agent/status` | running、state、进程检测、OBS 块、log_source 块 |
+| POST | `/agent/start` | 当代理被配置禁用时返回 409 |
+| POST | `/agent/stop` | 停止循环；活动对局会被收尾 |
+| POST | `/agent/rescan` | 使日志文件夹缓存失效 |
+| GET | `/agent/log-sources` | 当前选择以及排序后的候选 |
 | POST | `/agent/log-sources/validate` | `{path}` → exists/has_power_log/message |
-| PUT | `/agent/obs/password` | `{password}` stored with DPAPI; blank clears; value is never returned |
-| POST | `/agent/obs/test` | real connection test; mock reports `mock: true` |
+| PUT | `/agent/obs/password` | `{password}` 使用 DPAPI 存储；空值表示清除；该值永不返回 |
+| POST | `/agent/obs/test` | 真实连接测试；模拟模式会报告 `mock: true` |
 
-Agent states: `DISABLED`, `STARTING`, `WAITING_FOR_PROFILE`, `WAITING_FOR_GAME`,
-`GAME_DETECTED`, `RECORDING`, `FINALIZING`, `ERROR`, `STOPPED`.
-Log statuses: `UNKNOWN`, `OK`, `MISSING`, `NOT_CONFIGURED`, `READ_ERROR`,
-`ROTATED`.
+代理状态：`DISABLED`、`STARTING`、`WAITING_FOR_PROFILE`、`WAITING_FOR_GAME`、
+`GAME_DETECTED`、`RECORDING`、`FINALIZING`、`ERROR`、`STOPPED`。
+日志状态：`UNKNOWN`、`OK`、`MISSING`、`NOT_CONFIGURED`、`READ_ERROR`、
+`ROTATED`。
 
 ## WebSocket
 
 `ws://127.0.0.1:8787/api/v1/ws`
 
-On connect the server sends:
+连接时服务器发送：
 
 ```json
 {"type": "ws.ready", "payload": {"recent": [], "agent_state": "WAITING_FOR_GAME"}}
 ```
 
-It then forwards events as `{id, type, payload, ts}`. Every 20 seconds of silence
-it sends `{"type": "ws.ping"}`; clients ignore pings. Event types:
-`agent.started`, `agent.stopped`, `session.started`, `session.ended`,
-`recording.started`, `recording.failed`, `log.rotated`, `config.updated`,
-`profile.activated`, `profile.deleted`.
+随后它以 `{id, type, payload, ts}` 转发事件。每静默 20 秒，它会发送
+`{"type": "ws.ping"}`；客户端会忽略 ping。事件类型：`agent.started`、
+`agent.stopped`、`session.started`、`session.ended`、`recording.started`、
+`recording.failed`、`log.rotated`、`config.updated`、`profile.activated`、
+`profile.deleted`。
 
-The socket is a notification channel, not a source of truth. After a reconnect,
-clients must refetch REST state. The bus drops events for slow consumers rather
-than blocking the capture loop.
+该套接字是通知通道，不是事实来源。重连后，客户端必须重新拉取 REST 状态。对于消费
+过慢的客户端，事件总线会丢弃事件，而不是阻塞采集循环。
 
-## Limits
+## 限制
 
-- Request bodies are small JSON documents; no file uploads in Phase 0–2.
-- Recording files are streamed from disk, never buffered into memory.
-- The API trusts only its own profile scope; there is no multi-user auth because
-  it is bound to `127.0.0.1`. Do not expose it on a LAN interface.
+- 请求体是小型 JSON 文档；阶段 0–2 没有文件上传。
+- 录像文件从磁盘流式读取，绝不缓冲到内存。
+- API 只信任自身的档案范围；由于绑定在 `127.0.0.1`，没有多用户鉴权。不要把它暴露
+  在局域网接口上。

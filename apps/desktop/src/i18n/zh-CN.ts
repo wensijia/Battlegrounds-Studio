@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.3.1 · 仅本地',
+    version: 'v0.3.2 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',

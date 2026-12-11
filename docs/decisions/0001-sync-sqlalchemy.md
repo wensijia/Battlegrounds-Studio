@@ -1,29 +1,28 @@
-# ADR 0001 — Synchronous SQLAlchemy with short-lived sessions
+> **中文** · [English](0001-sync-sqlalchemy.en.md)
 
-- Status: accepted
-- Date: 2026-12-10
-- Deciders: implementation
+# ADR 0001 —— 使用短生命周期会话的同步 SQLAlchemy
 
-## Context
+- 状态：已接受
+- 日期：2026-12-10
+- 决策者：实现
 
-The local API serves one user on one machine with a SQLite database. The capture
-agent runs as an asyncio task and writes a handful of rows per second at most.
-SQLAlchemy 2 supports both sync and async engines; async adds `aiosqlite`, async
-session plumbing, and greenlet-related debugging for every service and test.
+## 背景
 
-## Decision
+本地 API 在一台机器上为单个用户提供服务，使用 SQLite 数据库。采集代理作为 asyncio 任务运行，
+每秒最多写入少量行。SQLAlchemy 2 同时支持同步和异步引擎；异步会为每个服务和测试引入
+`aiosqlite`、异步会话管线以及 greenlet 相关的调试。
 
-Use synchronous SQLAlchemy 2 sessions, created per operation from a shared
-`sessionmaker`, with `expire_on_commit=False` and `autoflush=False`. The API's
-sync route handlers run in FastAPI's thread pool. The capture agent calls the
-same service layer; blocking DB calls are short and isolated. Engine pragmas
-(WAL, foreign keys, busy timeout) are set on every connection.
+## 决策
 
-## Consequences
+使用同步 SQLAlchemy 2 会话，每次操作都从共享的 `sessionmaker` 创建，并设置
+`expire_on_commit=False` 和 `autoflush=False`。API 的同步路由处理程序运行在 FastAPI 的
+线程池中。采集代理调用相同的服务层；阻塞式数据库调用很短且相互隔离。引擎 pragma
+（WAL、外键、busy timeout）在每个连接上设置。
 
-- Simpler services, tests and Alembic integration; no greenlet surprises.
-- SQLite writes are serialized; fine for one local user.
-- Any future long-running DB work inside an asyncio coroutine must be pushed to a
-  thread (`asyncio.to_thread`) or moved to a worker process.
-- The WebSocket handler is async but never touches the DB directly; it reads the
-  in-memory event bus.
+## 影响
+
+- 服务、测试和 Alembic 集成更简单；不会出现 greenlet 带来的意外。
+- SQLite 写入是串行的；对单个本地用户足够。
+- 未来任何在 asyncio 协程中长时间运行的数据库工作都必须推到线程（`asyncio.to_thread`），
+  或移到 worker 进程。
+- WebSocket 处理程序是异步的，但从不直接访问数据库；它读取内存中的事件总线。

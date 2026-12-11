@@ -1,168 +1,151 @@
-# Changelog
+> **中文** · [English](CHANGELOG.en.md)
 
-All notable changes to this project are documented here.
-Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+# 变更日志
+
+本项目的所有重要变更都记录在此。
+格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
+
+## [0.3.2] - 2026-12-11
+
+### 新增
+
+- 文档中英双语：`README.md`、`AGENTS.md`、`CHANGELOG.md`、`docs/01`–`docs/10` 与 ADR
+  以中文为主文件，并在同级提供 `*.en.md` 英文版；每个文件顶部都有语言切换链接。
+
+### 变更
+
+- 文档默认展示中文，英文版本保留原有内容；版本号升至 `0.3.2`。
 
 ## [0.3.1] - 2026-12-11
 
-### Added
+### 新增
 
-- Centered confirmation dialog for session deletion, with a keyboard trap,
-  Escape/backdrop cancel, and an optional "also delete the local recording
-  file" checkbox.
-- `DELETE /api/v1/sessions/{id}?delete_files=true` removes the finalized
-  recording file after an explicit opt-in; the default remains a soft delete
-  that keeps files on disk.
+- 对局删除使用居中确认对话框，包含键盘焦点陷阱、Esc/点击背景取消，以及可选的
+  “同时删除本地录像文件”复选框。
+- `DELETE /api/v1/sessions/{id}?delete_files=true` 在显式选择后删除已定稿的录像文件；
+  默认仍是软删除，文件保留在磁盘上。
 
-### Changed
+### 变更
 
-- Version bumped to `0.3.1` after the delete-dialog polish.
+- 删除对话框打磨完成后，版本号升至 `0.3.1`。
 
 ## [0.3.0] - 2026-12-11
 
-### Added
+### 新增
 
-- Diagnostics log page (`#/logs`) backed by `GET /api/v1/logs`; the rolling
-  `app.log` is now JSON so entries can be filtered by level and keyword, with
-  auto-refresh and raw-line tooltips.
-- Soft-delete for bad session records (`DELETE /api/v1/sessions/{id}`) with
-  delete controls in the session list and detail views. Raw recordings are
-  never removed from disk.
-- Regression tests for session deletion and log parsing/filtering; backend
-  suite is 44 tests, frontend suite is 6.
+- 诊断日志页面（`#/logs`），由 `GET /api/v1/logs` 提供数据；滚动日志 `app.log` 现在采用
+  JSON，因此可以按级别和关键词过滤条目，并支持自动刷新和原始行悬浮提示。
+- 对局记录的软删除（`DELETE /api/v1/sessions/{id}`），在对局列表和详情视图中提供删除控件。
+  原始录像绝不会从磁盘移除。
+- 针对对局删除以及日志解析/过滤的回归测试；后端测试套件 44 个测试，前端套件 6 个。
 
-### Changed
+### 变更
 
-- Version bumped to `0.3.0` for the diagnostics module.
-- Recording metadata now exposes `file_exists`; missing files show a clear
-  warning instead of an empty player.
+- 诊断模块完成后，版本号升至 `0.3.0`。
+- 录像元数据现在会暴露 `file_exists`；文件缺失时会显示明确的警告，而不是空的播放器。
 
-### Fixed
+### 修复
 
-- Windows `ConnectionResetError` shutdown noise from asyncio is ignored by the
-  API loop and filtered out of the diagnostics view.
+- asyncio 在 Windows 上关闭时产生的 `ConnectionResetError` 噪声已由 API 事件循环忽略，
+  并从诊断视图中过滤掉。
 
 ## [0.2.0] - 2026-12-11
 
-### Added
+### 新增
 
-- Conservative parser `power-log/1.1`: purchases (`TB_BaconShop_DragBuy`), sells
-  (`TB_BaconShop_DragSell`), shop rerolls, local hero damage, combat end,
-  placement/result, and duplicate `PowerTaskList` suppression. Only patterns
-  verified against real logs are emitted; the placeholder hero
-  `TB_BaconShop_HERO_PH` is ignored.
-- Analysis pipeline under `services/local-api/app/analysis/`: recording-time
-  timeline mapping, key-event detector, explainable weighted scoring, and
-  segment merging/bounds enforcement.
-- `analysis_run` table plus timeline/scoring columns on `game_event` and profile
-  scoping, segment metadata and statuses on `highlight`.
-- Analysis API: session analysis/timeline/highlights, event detail, manual
-  re-analysis, run status, scoring rules, and segment start/end/status editing.
-- Automatic analysis after a first-place (`result_rank = 1`) game with a
-  completed recording; manual re-analysis remains available for every session.
-- Vue analysis view (`#/sessions/:id/analysis`) with timeline, key events,
-  score, candidate segments, editable ranges and accept/reject.
+- 保守解析器 `power-log/1.1`：购买（`TB_BaconShop_DragBuy`）、出售
+  （`TB_BaconShop_DragSell`）、商店刷新、本地英雄伤害、战斗结束、排名/结果，以及对重复
+  `PowerTaskList` 的抑制。只输出经过真实日志验证的模式；占位英雄
+  `TB_BaconShop_HERO_PH` 会被忽略。
+- `services/local-api/app/analysis/` 下的分析流水线：录像时间线映射、关键事件检测器、
+  可解释的加权评分，以及片段合并/边界约束。
+- `analysis_run` 表，以及 `game_event` 上的时间线/评分列和档案归属、`highlight` 上的
+  片段元数据与状态。
+- 分析 API：对局分析/时间线/高光片段、事件详情、手动重新分析、运行状态、评分规则，
+  以及片段起止/状态编辑。
+- 第一名（`result_rank = 1`）对局且录像完成后自动分析；每个对局仍可手动重新分析。
+- Vue 分析视图（`#/sessions/:id/analysis`），包含时间线、关键事件、得分、候选片段、
+  可编辑区间和接受/拒绝。
 
-### Changed
+### 变更
 
-- `game_session` now records `log_path` and `log_start_offset` for new sessions
-  so the source log of a session can be audited.
-- Session detail links to the analysis view.
-- Version bumped to `0.2.0`; major feature modules now bump the minor version.
+- `game_session` 现在为新对局记录 `log_path` 和 `log_start_offset`，以便审计对局的来源日志。
+- 对局详情页链接到分析视图。
+- 版本号升至 `0.2.0`；主要功能模块现在递增次版本号。
 
-### Fixed
+### 修复
 
-- A freshly created `Power.log` is no longer attached at EOF after the match
-  has started; the agent starts new small logs at offset 0 and rewinds when it
-  detects a live `CREATE_GAME`, so OBS recording is not skipped.
-- Application logging now starts after migrations, so the rolling log is no
-  longer silently discarded by Alembic's logging configuration.
+- 新建的 `Power.log` 在对局已经开始后不会再被从 EOF 接入；采集代理会以偏移 0 开始读取
+  新的小日志，并在检测到活跃的 `CREATE_GAME` 时回退，因此不会跳过 OBS 录制。
+- 应用日志现在在迁移完成后启动，因此滚动日志不再被 Alembic 的日志配置静默丢弃。
 
 ## [0.1.0] - 2026-12-10
 
-Initial implementation of Phase 0, Phase 1 and Phase 2 from the platform plan.
+平台计划中阶段 0、阶段 1 和阶段 2 的初始实现。
 
-### Added
+### 新增
 
-- **Phase 0 — repository and environment baseline**
-  - Monorepo: `apps/desktop` (Vue 3 + TypeScript + Vite + Pinia, Tauri 2 shell)
-    and `services/local-api` (FastAPI, SQLAlchemy 2, Alembic).
-  - FastAPI on `127.0.0.1:8787` with request IDs, a uniform error envelope,
-    CORS for local dev, and SPA hosting of the built UI.
-  - SQLite with WAL, foreign keys, busy timeout, a 13-table schema and an
-    initial Alembic migration; automatic `upgrade head` at startup.
-  - Structured logging with secret redaction; Windows DPAPI secret store.
-  - pytest, Vitest, ruff, mypy and ESLint configuration.
-  - Windows `setup.ps1`, `check-env.ps1`, `dev-start.ps1`, `dev-stop.ps1`,
-    `dev-api.ps1` and a Playwright-based `ui-smoke.py`.
-  - Documentation set (`docs/01`–`docs/10`) plus three ADRs and this changelog.
+- **阶段 0 —— 仓库与环境基线**
+  - 单仓库：`apps/desktop`（Vue 3 + TypeScript + Vite + Pinia，Tauri 2 外壳）
+    和 `services/local-api`（FastAPI、SQLAlchemy 2、Alembic）。
+  - FastAPI 运行于 `127.0.0.1:8787`，带请求 ID、统一错误信封、本地开发 CORS，
+    以及构建后 UI 的单页应用托管。
+  - SQLite 启用 WAL、外键、busy timeout，包含 13 张表的 schema 和初始 Alembic 迁移；
+    启动时自动执行 `upgrade head`。
+  - 结构化日志并带密钥脱敏；Windows DPAPI 密钥存储。
+  - pytest、Vitest、ruff、mypy 和 ESLint 配置。
+  - Windows 脚本 `setup.ps1`、`check-env.ps1`、`dev-start.ps1`、`dev-stop.ps1`、
+    `dev-api.ps1`，以及基于 Playwright 的 `ui-smoke.py`。
+  - 文档集合（`docs/01`–`docs/10`）以及三个 ADR 和本变更日志。
 
-- **Phase 1 — profiles and workbench**
-  - Profile CRUD (max 8), case-insensitive unique names, first-profile
-    activation, soft delete with active-profile reassignment.
-  - Strict per-profile scoping of sessions, recordings, dashboard stats and
-    recording file access; cross-profile IDs return 404.
-  - `system_config` runtime settings with validation (log directory, capture
-    toggles, theme) and a `config.updated` event.
-  - Desk dashboard: capture agent state, process/OBS/log-source health,
-    storage usage, recent sessions and recordings, warnings.
-  - WebSocket `/api/v1/ws` with `ws.ready`, heartbeat pings, reconnect backoff
-    in the client, and REST refetch as the source of truth.
-  - Vue views for dashboard, sessions (pagination/filter), session detail with
-    inline video and event timeline, recordings library, profiles and settings.
-  - Chinese-first UI (`vue-i18n`) with a persisted Chinese/English switcher,
-    localized dates, durations, statuses and error toasts. Dashboard warnings
-    now carry stable codes so the UI can translate them.
+- **阶段 1 —— 档案与工作台**
+  - 档案 CRUD（最多 8 个）、名称大小写不敏感唯一、首个档案自动激活、软删除并重新分配
+    活动档案。
+  - 对局、录像、仪表盘统计和录像文件访问均严格按档案隔离；跨档案 ID 返回 404。
+  - `system_config` 运行时设置及其校验（日志目录、采集开关、主题）和 `config.updated` 事件。
+  - 桌面仪表盘：采集代理状态、进程/OBS/日志源健康度、存储用量、最近对局与录像、警告。
+  - WebSocket `/api/v1/ws`，包含 `ws.ready`、心跳 ping、客户端重连退避，并以 REST 重新拉取
+    作为事实来源。
+  - Vue 视图：仪表盘、对局（分页/筛选）、带内联视频和事件时间线的对局详情、录像库、
+    档案和设置。
+  - 中文优先的界面（`vue-i18n`），带持久化的中文/英文切换、本地化日期、时长、状态和
+    错误提示。仪表盘警告现在带有稳定代码，便于界面翻译。
 
-- **Phase 2 — detection, capture, recording**
-  - Hearthstone process detection via psutil, with a low-confidence
-    `PROCESS_FALLBACK` mode when no log source is available.
-  - Log discovery driven by the running executable path (Battle.net installs),
-    registry/Steam/Program Files fallbacks, a shallow drive scan, and
-    per-launch timestamped session folders.
-  - Incremental, rotation/truncation-safe `Power.log` tailer with persisted
-    offsets in `log_source_state`; first read starts at EOF to avoid replay. If a
-    restart lands while a game is still live, the tailer rewinds to that game's
-    `CREATE_GAME` line so the session and OBS recording are not lost.
-  - Log discovery watches the newest timestamped launch folder even before
-    `Power.log` exists (the game creates the folder first), so a game start is
-    picked up within one poll instead of waiting for a rescan.
-  - Versioned conservative parser (`power-log/1.0`) for game start/end, turns,
-    phases, combat, and hero identification with per-event confidence.
-  - Session history resolves the local Battlegrounds hero from the
-    `HERO_ENTITY` tag plus the hero card entity, storing the client-localized
-    hero name (`game_session.hero_name`) alongside the card ID.
-  - obs-websocket 5.x client (Hello/Identify auth, correlated requests,
-    timeouts, recording start/stop/status), a DPAPI-backed password endpoint
-    and an explicit mock adapter that renders playable test videos. Stop polls
-    ffprobe until OBS has finished muxing so a still-writing file is not
-    recorded as a failed capture.
-  - Session ↔ recording linkage (one recording per session), ffprobe metadata,
-    delayed stop after game end, log-rotation handling and interrupted-session
-    recovery on restart. The log source is frozen for the life of a session so a
-    mid-game rescan cannot replay another game into it.
+- **阶段 2 —— 检测、采集、录制**
+  - 通过 psutil 检测炉石传说进程；没有可用日志源时，使用低置信度的 `PROCESS_FALLBACK` 模式。
+  - 日志发现由运行中的可执行文件路径驱动（Battle.net 安装），辅以注册表/Steam/Program Files
+    回退、浅层磁盘扫描和每次启动的时间戳会话文件夹。
+  - 增量、可安全处理轮转/截断的 `Power.log` tailer，偏移量持久化在 `log_source_state`；
+    首次读取从 EOF 开始以避免重放。如果重启时对局仍在进行，tailer 会回退到该局的
+    `CREATE_GAME` 行，因此对局和 OBS 录像不会丢失。
+  - 日志发现会在 `Power.log` 出现之前就监视最新的时间戳启动文件夹（游戏先创建文件夹），
+    因此游戏开始可在一个轮询周期内捕获，而无需等待重新扫描。
+  - 版本化的保守解析器（`power-log/1.0`），处理游戏开始/结束、回合、阶段、战斗和英雄识别，
+    并给出每个事件的置信度。
+  - 对局历史通过 `HERO_ENTITY` 标签加上英雄卡牌实体解析本地酒馆战棋英雄，同时存储卡牌 ID
+    和客户端本地化的英雄名（`game_session.hero_name`）。
+  - obs-websocket 5.x 客户端（Hello/Identify 认证、关联请求、超时、录制启动/停止/状态）、
+    由 DPAPI 支持的密码端点，以及显式渲染可播放测试视频的 mock 适配器。停止时会轮询
+    ffprobe 直到 OBS 完成封装，因此仍在写入的文件不会被记为采集失败。
+  - 对局 ↔ 录像关联（每局一条录像）、ffprobe 元数据、对局结束后延迟停止、日志轮转处理
+    和重启时的中断对局恢复。日志源在对局生命周期内被冻结，因此中途重新扫描不会把另一局
+    重放进当前对局。
 
-### Verification
+### 验证
 
-- Backend: 28 pytest tests pass; ruff and mypy (53 files) are clean.
-- Frontend: 6 Vitest tests pass; vue-tsc, ESLint and the production build pass.
-- End-to-end with mock OBS: real `Power.log` discovery/tailing on a live
-  Hearthstone install and a synthetic game produced a `LOG` session with six
-  parsed events and a playable linked MP4.
-- End-to-end with real OBS Studio 5.7.6: password authentication, StartRecord /
-  StopRecord and session linkage produced a 2560x1440 60 fps H.264 MKV with
-  probed duration and size.
-- UI smoke test visited every route with no console or page errors.
+- 后端：28 个 pytest 测试通过；ruff 和 mypy（53 个文件）无报错。
+- 前端：6 个 Vitest 测试通过；vue-tsc、ESLint 和生产构建通过。
+- 使用 mock OBS 的端到端测试：在真实炉石传说安装上发现/跟踪 `Power.log`，并用合成对局
+  产生了 `LOG` 对局、六个解析事件和一个可播放的关联 MP4。
+- 使用真实 OBS Studio 5.7.6 的端到端测试：密码认证、StartRecord/StopRecord 和对局关联
+  产生了 2560x1440 60 fps 的 H.264 MKV，并探测到时长和大小。
+- UI 冒烟测试访问了所有路由，没有控制台或页面错误。
 
-### Known limitations
+### 已知限制
 
-- One short real-OBS recording is verified; the 20-real-game acceptance campaign
-  is still pending, so sustained capture quality and disk throughput are not yet
-  proven.
-- Rust/cargo is absent, so the Tauri shell is scaffolded and configured but was
-  not compiled or bundled here.
-- Video rendering, highlight detection, titles/thumbnails, LLM commentary, TTS
-  and publishing are not implemented. No platform upload, including Bilibili,
-  is supported.
-- Log discovery assumes the default log layout; a changed Hearthstone build may
-  require a manual log directory override.
+- 只验证了一段较短的 OBS 真实录像；20 局真实对局的验收活动仍在进行，因此持续采集质量
+  和磁盘吞吐尚未得到证明。
+- 缺少 Rust/cargo，因此 Tauri 外壳已搭建脚手架并完成配置，但未在此处编译或打包。
+- 视频渲染、高光检测、标题/缩略图、LLM 解说、TTS 和发布尚未实现。不支持任何平台上传，
+  包括 Bilibili。
+- 日志发现假定默认日志布局；炉石传说版本变更可能需要手动覆盖日志目录。

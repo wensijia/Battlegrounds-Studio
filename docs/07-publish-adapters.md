@@ -1,60 +1,60 @@
-# 07 — Publish Adapters
+> **中文** · [English](07-publish-adapters.en.md)
 
-## Status: not implemented
+# 07 — 发布适配器
 
-Phase 0–2 does **not** upload videos anywhere. There is no Bilibili support, no
-account login flow, and no automated publishing. The database tables
-(`publish_account`, `publish_task`, `review_record`) and the future adapter seam
-exist so the feature can be added without redesigning the schema, but no endpoint,
-worker or UI action performs an upload.
+## 状态：未实现
 
-Do not claim platform support in the UI, README, demos or release notes until a
-real end-to-end upload has been tested with explicit platform permission.
+阶段 0–2 **不**向任何平台上传视频。没有 Bilibili 支持，没有账号登录流程，
+也没有自动发布。数据库表（`publish_account`、`publish_task`、
+`review_record`）以及未来的适配器接缝已经存在，以便日后添加该功能时无需
+重新设计表结构，但目前没有任何端点、worker 或 UI 操作会执行上传。
 
-## Required design before implementation
+在获得平台明确许可并完成真实端到端上传测试之前，不要在 UI、README、演示
+或发布说明中声称支持任何平台。
 
-1. **Human approval is mandatory.** A `video_asset` must have an approving
-   `review_record` (`action=APPROVE`) before a `publish_task` may be created. The
-   API must reject a publish request that has no review record.
-2. **Adapter boundary.** One adapter per platform implementing a small interface
-   (`authenticate`, `upload`, `poll_status`, `delete`). Adapters must not be
-   imported by the API routers; use dependency injection.
-3. **Credentials never in SQLite in plaintext.** `publish_account.credential_ref`
-   names a DPAPI secret. Cookies/tokens are stored through `SecretStore`, never
-   in `metadata_json`, logs or error messages.
-4. **Persistent, idempotent jobs.** `publish_task` carries status, retry count,
-   last error, remote id and URL. The worker uses an idempotency key derived from
-   video asset + account.
-5. **Rate limits and platform rules.** Respect platform quotas, required
-   disclosures, and content rules. Do not scrape a private API.
-6. **Audit trail.** Every publish action appends to `review_record` with before
-   and after state; records are immutable.
+## 实现前必须确定的设计
 
-## Data model
+1. **人工批准是强制要求。** 只有在 `video_asset` 拥有一条表示批准的
+   `review_record`（`action=APPROVE`）之后，才能创建 `publish_task`。对于
+   没有审核记录的发布请求，API 必须予以拒绝。
+2. **适配器边界。** 每个平台一个适配器，实现一个小接口
+   （`authenticate`、`upload`、`poll_status`、`delete`）。API 路由不得导入
+   适配器；请使用依赖注入。
+3. **凭据绝不以明文存入 SQLite。** `publish_account.credential_ref` 指向
+   一个 DPAPI 密钥。Cookie/令牌一律通过 `SecretStore` 存储，绝不写入
+   `metadata_json`、日志或错误信息。
+4. **持久、幂等的任务。** `publish_task` 携带状态、重试次数、最近错误、
+   远端 ID 和 URL。worker 使用由视频资产 + 账号推导出的幂等键。
+5. **速率限制与平台规则。** 遵守平台配额、必需的披露要求和内容规则。
+   不要抓取私有 API。
+6. **审计轨迹。** 每次发布操作都向 `review_record` 追加变更前后状态；
+   记录不可修改。
 
-| Table | Purpose |
+## 数据模型
+
+| 表 | 用途 |
 | --- | --- |
-| `publish_account` | Platform, account name, credential reference, status, metadata |
-| `publish_task` | Video asset + account + status + retry/error + remote id/url |
-| `review_record` | Who approved/rejected/edited a video, when, and why |
+| `publish_account` | 平台、账号名、凭据引用、状态、元数据 |
+| `publish_task` | 视频资产 + 账号 + 状态 + 重试/错误 + 远端 ID/URL |
+| `review_record` | 谁在何时以何理由批准/拒绝/编辑了视频 |
 
-## UI requirements for a future release
+## 未来版本的 UI 要求
 
-- A review screen showing the video, title, description, tags and warnings.
-- An explicit "Approve and publish" confirmation that names the target account.
-- Per-task status with retry and cancel; no silent background retries.
-- A visible audit list of prior approvals and publications.
+- 一个审核界面，展示视频、标题、描述、标签和警告。
+- 明确的“批准并发布”确认，并写明目标账号。
+- 每个任务的状态，支持重试和取消；不做静默的后台重试。
+- 可见的审计列表，列出此前的批准与发布记录。
 
-## Testing requirements
+## 测试要求
 
-- Unit tests for review gating (no approval → no task).
-- Adapter contract tests with a fake server; never hit a production API in CI.
-- One documented manual end-to-end test on a real account before claiming support.
-- A failed upload must leave the raw recording intact and the task retryable.
+- 审核门禁的单元测试（无批准 → 无任务）。
+- 使用假服务器的适配器契约测试；CI 中绝不访问生产 API。
+- 在声称支持某平台之前，必须在真实账号上完成一次有记录的端到端手动测试。
+- 上传失败必须保持原始录像完好，且任务可重试。
 
-## Explicit prohibitions
+## 明确禁止
 
-- No browser-cookie theft or credential scraping.
-- No bypassing platform review, rate limits or permission checks.
-- No publishing from a profile that does not own the video asset.
-- No automatic publishing on agent completion.
+- 不得窃取浏览器 Cookie 或抓取凭据。
+- 不得绕过平台审核、速率限制或权限检查。
+- 不得从并不拥有该视频资产的档案发起发布。
+- 不得在采集代理完成后自动发布。

@@ -1,101 +1,95 @@
-# 08 — Security and Privacy
+> **中文** · [English](08-security.en.md)
 
-## Non-negotiable rules
+# 08 — 安全与隐私
 
-1. No injection, hooking, memory reading, or automation of the Hearthstone
-   process. Only passive file reads and OBS screen recording.
-2. Never store credentials, cookies or tokens in plaintext. Use the OS secret
-   store.
-3. Every business record is scoped to a profile.
-4. Nothing is published without an explicit human approval record.
-5. Do not log secrets, raw tokens, or full Authorization headers.
+## 不可协商的规则
 
-## Threat model
+1. 不得对炉石传说进程进行注入、挂钩、内存读取或自动化操作。只允许被动读取
+   文件和 OBS 屏幕录制。
+2. 绝不明文存储凭据、Cookie 或令牌。使用操作系统密钥存储。
+3. 每条业务记录都归属于某个档案。
+4. 没有明确的人工批准记录，任何内容都不得发布。
+5. 不得记录密钥、原始令牌或完整的 Authorization 头。
 
-The application is a single-user local tool bound to `127.0.0.1`. The primary
-risks are:
+## 威胁模型
 
-- another local process calling the API or reading the database;
-- a malicious or corrupted log line causing parser crashes or path traversal;
-- secrets leaking through logs, error pages or the frontend;
-- accidental publication of one profile's data under another profile.
+本应用是绑定到 `127.0.0.1` 的单用户本地工具。主要风险包括：
 
-The API is **not** designed for LAN or internet exposure. Do not change the
-default host to `0.0.0.0`; there is no authentication layer.
+- 其他本地进程调用 API 或读取数据库；
+- 恶意或损坏的日志行导致解析器崩溃或路径穿越；
+- 密钥通过日志、错误页面或前端泄露；
+- 某个档案的数据被误发布到另一个档案名下。
 
-## Secrets (DPAPI)
+API **不**面向局域网或互联网暴露。不要将默认监听地址改为 `0.0.0.0`；
+目前没有认证层。
 
-`app/core/security.py` stores secrets with Windows DPAPI (`CryptProtectData` /
-`CryptUnprotectData`) through `ctypes`, with additional entropy
-`b"BattlegroundsStudio/v1"`. The encrypted JSON map lives at
-`<data_root>/secrets/secrets.dat`. Only the Windows user who encrypted a value can
-decrypt it.
+## 密钥（DPAPI）
 
-- OBS password secret name: `obs.websocket_password`.
-- The password is read only when connecting; it is never returned by the API.
-- `MemorySecretStore` is used only in tests and never persists anything.
-- `secrets.dat` must never be committed or copied into a release archive.
-- Losing the Windows user profile or the DPAPI master key means the OBS password
-  must be re-entered; this is expected, not a bug.
+`app/core/security.py` 通过 `ctypes` 调用 Windows DPAPI（`CryptProtectData` /
+`CryptUnprotectData`）存储密钥，附加熵为 `b"BattlegroundsStudio/v1"`。
+加密后的 JSON 映射保存在 `<data_root>/secrets/secrets.dat`。只有加密该值的
+Windows 用户才能解密它。
 
-## Path safety
+- OBS 密码密钥名：`obs.websocket_password`。
+- 密码仅在建立连接时读取；API 从不返回该密码。
+- `MemorySecretStore` 仅用于测试，不持久化任何内容。
+- `secrets.dat` 绝不能被提交，也不能复制进发布归档。
+- 丢失 Windows 用户配置文件或 DPAPI 主密钥意味着必须重新输入 OBS 密码；
+  这是预期行为，不是缺陷。
 
-- `validate_external_directory()` requires an absolute, existing directory for a
-  manual log override.
-- File serving resolves the requested path and requires it to stay inside the
-  configured data root (`Path.resolve()` + `is_relative_to`).
-- Profile directory names must match `^[A-Za-z0-9_-]{1,64}$`.
-- The API never deletes user files. Profile deletion is a soft delete.
-- Recording paths are stored as text for display only; the file endpoint
-  re-validates containment every time.
+## 路径安全
 
-## Logging
+- `validate_external_directory()` 要求手动指定的日志目录必须是一个存在的
+  绝对路径目录。
+- 文件服务会解析请求路径，并要求其位于配置的数据根目录内
+  （`Path.resolve()` + `is_relative_to`）。
+- 档案目录名必须匹配 `^[A-Za-z0-9_-]{1,64}$`。
+- API 从不删除用户文件。删除档案属于软删除。
+- 录像路径以文本形式保存，仅用于展示；文件端点每次都会重新校验路径包含
+  关系。
 
-`configure_logging()` sends structured logs through a redaction processor that
-replaces values of keys matching `password`, `token`, `secret`, `cookie`,
-`authorization`, `credential` and `apikey` with `***`. The rotating file log is
-`data/logs/app.log` (5 MB × 5). Access logs from uvicorn are separate.
+## 日志
 
-Never add a log statement that formats a request body, an OBS password, a DPAPI
-blob, or a raw credential. Log record IDs and error codes instead.
+`configure_logging()` 通过脱敏处理器输出结构化日志，将键名匹配
+`password`、`token`、`secret`、`cookie`、`authorization`、`credential` 和
+`apikey` 的值替换为 `***`。轮转文件日志为 `data/logs/app.log`
+（5 MB × 5）。uvicorn 的访问日志单独存放。
 
-## Profile isolation
+绝不要添加会格式化请求体、OBS 密码、DPAPI 数据块或原始凭据的日志语句。
+请改为记录各条记录的 ID 和错误码。
 
-- Session, recording and dashboard queries require the active profile.
-- Cross-profile IDs return 404, not another profile's object.
-- Recordings are stored under the profile that was active at capture time.
-- The WebSocket broadcasts events without file paths other than the recording
-  path for the current session; clients still refetch scoped REST data.
-- `raw_line` storage is opt-in (`privacy_keep_raw_lines=false` by default) because
-  logs may contain player names.
+## 档案隔离
 
-## Data at rest
+- 对局、录像和仪表盘查询都要求指定当前档案。
+- 跨档案的 ID 返回 404，而不是返回其他档案的对象。
+- 录像存放在采集时处于活动状态的档案下。
+- WebSocket 广播事件时，除当前对局的录像路径外不包含任何文件路径；客户端
+  仍会重新拉取按档案限定的 REST 数据。
+- `raw_line` 存储为可选开启（默认 `privacy_keep_raw_lines=false`），因为
+  日志可能包含玩家名称。
 
-- SQLite is not encrypted. Use Windows disk encryption (BitLocker) if the machine
-  is shared.
-- Recordings are plain MP4 files. They are user data and must not be deleted by
-  cleanup jobs without confirmation.
-- Backups are explicit copies under `data/backups`; automated cloud upload is not
-  implemented.
+## 静态数据
 
-## Frontend
+- SQLite 未加密。如果机器为共享使用，请启用 Windows 磁盘加密（BitLocker）。
+- 录像为普通 MP4 文件。它们属于用户数据，清理任务未经确认不得删除。
+- 备份是 `data/backups` 下的显式副本；自动上传云端尚未实现。
 
-- The bundled SPA has a Content-Security-Policy that allows connections, media and
-  images only from the local API origin (`http://127.0.0.1:8787`).
-- No third-party scripts, fonts or analytics are loaded.
-- The UI never stores credentials; it has no password input in Phase 0–2.
-- Error messages are displayed from the API envelope; the client does not render
-  raw HTML from responses.
+## 前端
 
-## Reporting a vulnerability
+- 打包后的 SPA 带有内容安全策略（CSP），仅允许从本地 API 源
+  （`http://127.0.0.1:8787`）发起连接、加载媒体和图片。
+- 不加载任何第三方脚本、字体或分析统计代码。
+- UI 从不存储凭据；阶段 0–2 中没有密码输入。
+- 错误信息取自 API 响应封装；客户端不会渲染响应中的原始 HTML。
 
-Do not open a public issue with exploit details. Contact the repository owner
-privately with reproduction steps. There is no bounty program.
+## 报告漏洞
 
-## Known limitations
+不要在公开 issue 中附带漏洞利用细节。请私下联系仓库所有者并提供复现步骤。
+本项目没有赏金计划。
 
-- Any process running as the same Windows user can call the local API.
-- DPAPI protects secrets from other users, not from malware running as the same
-  user.
-- The app does not verify OBS plugin integrity or log file checksums.
-- No antivirus/EDR integration; a strict EDR may flag process enumeration.
+## 已知限制
+
+- 以同一 Windows 用户身份运行的任何进程都可以调用本地 API。
+- DPAPI 保护密钥不被其他用户读取，但无法防御以同一用户身份运行的恶意软件。
+- 应用不校验 OBS 插件完整性，也不校验日志文件校验和。
+- 未集成杀毒/EDR；严格的 EDR 可能会标记进程枚举行为。

@@ -1,8 +1,10 @@
-# 09 — Test Plan
+> **中文** · [English](09-test-plan.en.md)
 
-## Automated checks
+# 09 — 测试计划
 
-Run from the repository root:
+## 自动化检查
+
+在仓库根目录运行：
 
 ```powershell
 # backend
@@ -17,118 +19,113 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-Latest local results: **45 backend tests passed**, **6 frontend tests passed**,
-ruff clean, mypy clean (62 source files), vue-tsc clean, ESLint clean, production
-build succeeds (68 modules).
+最近一次本地结果：**45 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
+mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生产构建成功
+（72 个模块）。
 
-## Backend coverage
+## 后端覆盖
 
-| File | What it proves |
+| 文件 | 验证内容 |
 | --- | --- |
-| `tests/test_api.py` | health + request id, error envelope, seeded profile, profile CRUD/duplicate/blank, per-profile session isolation via `X-Total-Count`, config PATCH, invalid log dir rejection, dashboard warning, directory listing |
-| `tests/test_parser.py` | full event lifecycle, log timestamps on every event, pre-game lines ignored, duplicate `GAME_ENDED` suppression, parser reset between games |
-| `tests/test_tailer.py` | append + partial line buffering, missing file, truncation/rotation, max-bytes chunking |
-| `tests/test_models.py` | `game_event` insert without an explicit `created_at` (regression) |
-| `tests/test_obs_recorder.py` | OBS finalize race: ffprobe polling waits for a stable, playable file before marking a recording complete |
-| `tests/test_log_discovery.py` | timestamped launch folders are watched before `Power.log` exists; a folder with the log wins; direct layout is not mistaken for a session folder |
-| `tests/test_runner_offsets.py` | live-game rewind: `CREATE_GAME` is used when no terminal marker follows, finished games are not replayed |
-| `tests/test_scoring.py` | explainable segment scoring, merge, recording bounds, empty timeline |
-| `tests/test_analysis_api.py` | analyze → timeline/highlights, segment PATCH, idempotent run, forced re-analysis |
-| `tests/test_auto_analysis.py` | rank-1 completed session triggers `AUTO_FIRST_PLACE` analysis automatically |
-| `tests/test_api.py` (delete/logs) | soft-deleted sessions disappear from lists and 404 by id; `/logs` parses JSON entries and filters by level/keyword |
+| `tests/test_api.py` | 健康检查 + 请求 ID、错误封装、预置档案、档案 CRUD/重复/空名、通过 `X-Total-Count` 验证按档案隔离对局、配置 PATCH、非法日志目录被拒、仪表盘警告、目录列表 |
+| `tests/test_parser.py` | 完整事件生命周期、每个事件都带日志时间戳、对局前的日志行被忽略、重复 `GAME_ENDED` 被抑制、对局之间的解析器重置 |
+| `tests/test_tailer.py` | 追加 + 半行缓冲、文件缺失、截断/轮转、按最大字节分块 |
+| `tests/test_models.py` | 不带显式 `created_at` 插入 `game_event`（回归测试） |
+| `tests/test_obs_recorder.py` | OBS 收尾竞态：ffprobe 轮询会等到文件稳定且可播放后，才将录像标记为完成 |
+| `tests/test_log_discovery.py` | `Power.log` 尚不存在时也会监视带时间戳的启动目录；包含该日志的目录优先；直接布局不会被误认为对局目录 |
+| `tests/test_runner_offsets.py` | 进行中对局回退：后续没有终止标记时使用 `CREATE_GAME`；已结束的对局不会重放 |
+| `tests/test_scoring.py` | 可解释的片段评分、合并、录像边界、空时间线 |
+| `tests/test_analysis_api.py` | 分析 → 时间线/高光片段、片段 PATCH、幂等运行、强制重新分析 |
+| `tests/test_auto_analysis.py` | 获得第一名的已完成对局会自动触发 `AUTO_FIRST_PLACE` 分析 |
+| `tests/test_api.py`（删除/日志） | 软删除的对局会从列表中消失，按 ID 访问返回 404；`/logs` 解析 JSON 条目并按级别/关键字过滤 |
 
-Tests use a temporary data root, a disabled agent, and mock OBS. They never touch
-the developer's real database.
+测试使用临时数据根目录、被禁用的采集代理和模拟 OBS。它们绝不会接触开发者
+的真实数据库。
 
-## Frontend coverage
+## 前端覆盖
 
-`tests/format.test.ts` covers byte/duration/date formatting, relative time and
-title casing. Locale-dependent assertions are written to pass on both English and
-Chinese Windows.
+`tests/format.test.ts` 覆盖字节/时长/日期格式化、相对时间和标题大小写。
+与区域设置相关的断言经过编写，可在英文和中文 Windows 上同时通过。
 
-The UI language check is manual: the app must start in Chinese, switch to English
-from the top bar, keep the choice after a reload, and never show untranslated
-message keys.
+UI 语言检查为手动进行：应用必须以中文启动，可从顶栏切换到英文，刷新后保持
+所选语言，并且绝不显示未翻译的消息键。
 
-## Manual end-to-end checklist
+## 手动端到端检查清单
 
-1. `.\scripts\check-env.ps1` — required tools OK.
-2. `.\scripts\dev-start.ps1 -MockObs` for a mock run, or
-   `.\scripts\dev-start.ps1` with OBS running for a real capture — UI opens at
-   `http://127.0.0.1:1420`.
-3. Dashboard shows the seeded profile, OBS `CONNECTED` (real or `MOCK`), and a
-   warning when Power.log is missing.
-4. With Hearthstone running, wait for `GAME DETECTED`; start/join a game.
-5. In the UI, Sessions shows a `LOG` session with confidence 90% while recording.
-6. Finish the game. The session ends, the recording row becomes `COMPLETED`, and
-   the detail page plays the MP4 with an event timeline.
-7. Open Recordings: the card plays inline; "Open session" links back.
-8. Switch profiles: the previous profile's sessions/recordings disappear; create,
-   rename and delete a profile.
-9. Restart the API mid-recording; after restart the session is `INTERRUPTED`
-   with `AGENT_RESTART`, never stuck in `RECORDING`.
-10. `.\scripts\dev-stop.ps1` — ports 8787/1420 are released.
+1. `.\scripts\check-env.ps1` —— 必需工具正常。
+2. `.\scripts\dev-start.ps1 -MockObs` 进行模拟运行，或在 OBS 运行时执行
+   `.\scripts\dev-start.ps1` 进行真实采集 —— UI 会在
+   `http://127.0.0.1:1420` 打开。
+3. 仪表盘显示预置档案、OBS 为 `CONNECTED`（真实或 `MOCK`），并在缺少
+   `Power.log` 时显示警告。
+4. 在炉石传说运行时，等待 `GAME DETECTED`；开始/加入一局游戏。
+5. 在 UI 中，对局页面会在录像期间显示一个置信度 90% 的 `LOG` 对局。
+6. 结束游戏。对局结束，录像记录变为 `COMPLETED`，详情页可播放该 MP4 并显示
+   事件时间线。
+7. 打开录像页：卡片可内联播放；“打开对局”会链接回去。
+8. 切换档案：前一档案的对局/录像消失；创建、重命名并删除一个档案。
+9. 在录像中途重启 API；重启后对局为 `INTERRUPTED`，原因为
+   `AGENT_RESTART`，绝不会卡在 `RECORDING`。
+10. `.\scripts\dev-stop.ps1` —— 端口 8787/1420 被释放。
 
-The current development machine has already exercised steps 1–7 with a real
-Hearthstone `Power.log`, real OBS Studio 5.7.6 and a synthetic game for a full
-start→record→stop cycle (2560x1440 60 fps H.264, probed after OBS finished
-muxing). A 20-game real session campaign is still pending.
+当前开发机已使用真实的炉石传说 `Power.log`、真实的 OBS Studio 5.7.6 以及
+一局合成对局跑通了步骤 1–7，完成了从开始→录像→停止的完整循环
+（2560x1440 60 fps H.264，在 OBS 完成封装后探测）。20 局真实对局的采集活动
+仍待开展。
 
-## Real-game acceptance campaign (20 games)
+## 真实对局验收活动（20 局）
 
-Preflight, once per machine:
+预检，每台机器执行一次：
 
-1. OBS is running with WebSocket enabled; store its password in Settings.
-2. `log.config` enables `Power.log` (see docs/05) and Hearthstone was restarted
-   after writing it.
-3. `.\scripts\dev-start.ps1` (no `-MockObs`) and open <http://127.0.0.1:1420>.
-4. Dashboard shows game process detected, OBS connected, and `Power.log` OK.
+1. OBS 正在运行并已启用 WebSocket；在设置中保存其密码。
+2. `log.config` 已启用 `Power.log`（见 docs/05），且写入后已重启炉石传说。
+3. 运行 `.\scripts\dev-start.ps1`（不加 `-MockObs`）并打开
+   <http://127.0.0.1:1420>。
+4. 仪表盘显示检测到游戏进程、OBS 已连接、`Power.log` 正常。
 
-For each of 20 games, record the session ID, start/end time, recording status,
-duration, file size and any anomaly in a table:
+对 20 局中的每一局，用表格记录对局 ID、开始/结束时间、录像状态、时长、
+文件大小和任何异常：
 
-| # | Session | Recording | Duration | Playable | Events | Notes |
+| # | 对局 | 录像 | 时长 | 可播放 | 事件 | 备注 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | | | | | | |
 
-A game passes when:
+一局通过的标准是：
 
-- exactly one `LOG` session is created (no duplicates, no fallback session);
-- OBS recording starts within a few seconds of game start;
-- the session ends after the game result with stop reason `GAME_ENDED`;
-- the recording is `COMPLETED`, probes with a duration, and plays start to finish;
-- the event timeline is ordered and contains at least start, turn, hero and end;
-- the recording file is still linked after an API restart.
+- 恰好创建一个 `LOG` 对局（无重复，无回退对局）；
+- OBS 录像在开局后几秒内开始；
+- 对局在游戏结果之后结束，停止原因为 `GAME_ENDED`；
+- 录像为 `COMPLETED`，可探测出时长，并能从头到尾播放；
+- 事件时间线有序，且至少包含开始、回合、英雄和结束；
+- API 重启后录像文件仍保持关联。
 
-Investigate any `FAILED`/`INTERRUPTED` recording and keep its log excerpt in
-`data/logs/app.log`.
+调查任何 `FAILED`/`INTERRUPTED` 录像，并将其日志摘录保留在
+`data/logs/app.log` 中。
 
-## Smoke test with screenshots
+## 带截图的冒烟测试
 
 ```powershell
 .\.venv\Scripts\python scripts\ui-smoke.py
 ```
 
-Requires the API on port 8787 and Microsoft Edge (Playwright channel `msedge`).
-It visits every route, fails on page errors, and writes screenshots to
-`data/screenshots/`.
+需要 API 运行在 8787 端口，并需要 Microsoft Edge（Playwright 通道 `msedge`）。
+它会访问每个路由，页面出错即失败，并把截图写入 `data/screenshots/`。
 
-## Known gaps
+## 已知缺口
 
-- One short real-OBS capture is verified; sustained capture over 20 real games,
-  scene validation and disk throughput are still pending.
-- Rust/cargo is not installed, so the Tauri bundle was not compiled here; the
-  scaffold, icons and config are present.
-- Log format changes across Hearthstone builds are not automatically detected;
-  parser fixtures are synthetic and based on stable markers.
-- No load/performance tests; the agent handles one local game at a time.
-- Publish, render, LLM and TTS paths have no tests because they are not
-  implemented.
+- 已验证一次简短的真实 OBS 采集；跨 20 局真实对局的持续采集、场景校验和
+  磁盘吞吐仍待验证。
+- 未安装 Rust/cargo，因此 Tauri 包未在此机器上编译；脚手架、图标和配置均已
+  就位。
+- 炉石传说各版本之间的日志格式变化不会被自动检测；解析器测试夹具为合成
+  数据，基于稳定标记。
+- 没有负载/性能测试；采集代理一次只处理一局本地对局。
+- 发布、渲染、LLM 和 TTS 路径没有测试，因为它们尚未实现。
 
-## Definition of done for a change
+## 变更的完成定义
 
-- Unit tests added or updated for new behavior.
-- Backend: ruff + mypy + pytest clean.
-- Frontend: typecheck + lint + vitest + build clean.
-- Docs and CHANGELOG updated when behavior or contracts change.
-- No new plaintext secret, no new game-process interaction.
+- 为新行为添加或更新单元测试。
+- 后端：ruff + mypy + pytest 通过。
+- 前端：typecheck + lint + vitest + build 通过。
+- 行为或契约变化时更新文档和 CHANGELOG。
+- 不新增明文密钥，不新增对游戏进程的交互。

@@ -1,80 +1,78 @@
-# 01 — Product Requirements
+> **中文** · [English](01-product-requirements.en.md)
 
-## Product
+# 01 — 产品需求
 
-Battlegrounds Studio is a Windows-first, local-first desktop application for
-Hearthstone Battlegrounds players who want their games captured automatically,
-reviewed with an event timeline, and later turned into short-form videos.
+## 产品
 
-The application is a **capture and review tool** in its current form. It does
-not play the game, does not inject into it, and does not publish anything
-without a human decision.
+Battlegrounds Studio 是一款以 Windows 为先、本地优先的桌面应用，面向希望自动采集自己的对局、
+借助事件时间线进行复盘、并随后把素材制作成短视频的《炉石传说：酒馆战棋》玩家。
 
-## Target user
+本应用当前形态是一款**采集与复盘工具**。它不代替玩家进行游戏、不向游戏内注入代码，也不会在
+未经人工决定的情况下发布任何内容。
 
-- Plays Hearthstone Battlegrounds on Windows 11.
-- Runs OBS Studio locally (or accepts mock recordings while evaluating).
-- Wants a searchable library of games without editing video by hand.
-- Cares about privacy: game data and recordings stay on the machine.
+## 目标用户
 
-## Problems solved (Phase 0–2)
+- 在 Windows 11 上玩《炉石传说：酒馆战棋》。
+- 在本机运行 OBS Studio（或在评估阶段接受模拟录像）。
+- 希望拥有可搜索的对局库，而无需手工剪辑视频。
+- 重视隐私：游戏数据和录像保留在本机。
 
-1. Starting OBS, remembering to record, and naming files manually is tedious.
-2. Game results and heroes are not linked to the resulting video file.
-3. Logs are hard to read; a session timeline makes review possible.
-4. Multiple players sharing one PC need separate libraries.
+## 解决的问题（阶段 0–2）
 
-## Scope delivered
+1. 启动 OBS、记得开始录制并手动命名文件十分繁琐。
+2. 对局结果和英雄没有与生成的视频文件关联起来。
+3. 日志难以阅读；对局时间线让复盘成为可能。
+4. 多个玩家共用一台 PC 时需要各自独立的库。
 
-| Area | Delivered |
+## 已交付范围
+
+| 领域 | 已交付内容 |
 | --- | --- |
-| Local workspace | FastAPI on `127.0.0.1:8787`, SQLite database, local folders |
-| Profiles | Create/rename/activate/soft-delete up to 8 profiles, per-profile isolation |
-| Capture agent | Detects the Hearthstone process, discovers `Power.log`, tails incrementally |
-| Parser | Passive line parser for game start/end, turns, phases, combat, hero |
-| OBS adapter | obs-websocket 5.x client, recording start/stop, status, error handling |
-| Mock recorder | Explicit `BGS_OBS__MODE=mock` mode producing playable test videos |
-| Session linkage | One session per game, one recording per session, event timeline |
-| Recovery | Interrupted sessions/recordings marked `INTERRUPTED` on restart |
-| Desktop UI | Dashboard, sessions, session detail, recordings, profiles, settings |
-| Operations | Setup, environment check, start/stop scripts; migrations on startup |
+| 本地工作台 | `127.0.0.1:8787` 上的 FastAPI、SQLite 数据库、本地文件夹 |
+| 档案 | 创建/重命名/激活/软删除最多 8 个档案，档案间相互隔离 |
+| 采集代理 | 检测炉石传说进程，发现 `Power.log`，增量跟踪日志 |
+| 解析器 | 被动行解析器，解析对局开始/结束、回合、阶段、战斗、英雄 |
+| OBS 适配器 | obs-websocket 5.x 客户端，录像开始/停止、状态、错误处理 |
+| 模拟录像器 | 显式 `BGS_OBS__MODE=mock` 模式，生成可播放的测试视频 |
+| 对局关联 | 每局游戏对应一个对局，每个对局对应一个录像，以及事件时间线 |
+| 恢复 | 重启时把中断的对局/录像标记为 `INTERRUPTED` |
+| 桌面 UI | 仪表盘、对局、对局详情、录像、档案、设置 |
+| 运维 | 安装、环境检查、启动/停止脚本；启动时执行迁移 |
 
-## Explicit non-goals (current release)
+## 明确的非目标（当前版本）
 
-- No game memory reading, code injection, hooking, or input automation.
-- No automatic publishing. Publishing requires a human approval record.
-- No Bilibili upload support. The adapter interface exists only as a future
-  seam; do not describe Bilibili as supported.
-- No LLM commentary, TTS, highlight rendering, or thumbnail generation yet.
-- No cloud sync and no telemetry.
+- 不读取游戏内存，不注入代码，不做进程挂钩，也不做输入自动化。
+- 不做自动发布。发布必须有一个人工审批记录。
+- 不支持 Bilibili 上传。适配器接口仅作为面向未来的扩展接缝存在；不要把 Bilibili
+  描述为已支持。
+- 暂不支持 LLM 解说、TTS、高光片段渲染或缩略图生成。
+- 不做云同步，也不做遥测。
 
-## Acceptance criteria
+## 验收标准
 
-Phase 0:
+阶段 0：
 
-- UI and API start on Windows 11 with one command.
-- `GET /api/v1/health` reports database connectivity.
-- Alembic migrates an empty database automatically at startup.
-- Backend and frontend test suites pass.
+- 在 Windows 11 上用一条命令即可启动 UI 和 API。
+- `GET /api/v1/health` 报告数据库连通性。
+- 启动时 Alembic 自动迁移空数据库。
+- 后端和前端测试套件均通过。
 
-Phase 1:
+阶段 1：
 
-- Three profiles can coexist; sessions and recordings never leak between them.
-- Profile selection and settings survive an application restart.
+- 三个档案可以共存；对局和录像绝不会在档案之间串数据。
+- 档案选择和设置在应用重启后仍然保留。
 
-Phase 2:
+阶段 2：
 
-- With Hearthstone running, the agent finds the current log folder and reads
-  new `Power.log` lines without replaying old games.
-- Starting a game creates a session; ending it stops the recording and stores
-  duration, size, codec, resolution and fps.
-- With logs unavailable and fallback enabled, a low-confidence
-  `PROCESS_FALLBACK` session records anyway.
-- After a crash, open sessions are marked interrupted instead of staying live.
+- 在炉石传说运行的情况下，采集代理能找到当前日志文件夹，并读取 `Power.log` 的新行，
+  而不重放旧对局。
+- 开始一局游戏会创建对局；结束该局会停止录像，并保存时长、大小、编码、分辨率和帧率。
+- 当日志不可用且启用了回退时，一个低置信度的 `PROCESS_FALLBACK` 对局仍会进行录像。
+- 崩溃后，未结束的对局会被标记为中断，而不是继续保持活动状态。
 
-## Success metrics
+## 成功指标
 
-- Zero manual steps between launching a game and having a linked recording.
-- No orphan recordings: every completed recording belongs to a session.
-- No cross-profile data in API responses.
-- Restart never leaves a session in `RECORDING` state forever.
+- 从启动游戏到获得已关联的录像，全程没有手工步骤。
+- 没有孤立录像：每个完成的录像都归属于一个对局。
+- API 响应中不含跨档案数据。
+- 重启后绝不会让对局永远停留在 `RECORDING` 状态。

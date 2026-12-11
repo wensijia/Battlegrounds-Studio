@@ -1,0 +1,160 @@
+> [中文](05-game-log-analysis.md) · **English**
+
+# 05 — Game Log Analysis
+
+Battlegrounds Studio reads Hearthstone's `Power.log` **passively**. It never
+injects code, attaches a debugger, hooks the process, or reads game memory. The
+log is a file the game writes for its own diagnostics; the agent only opens it for
+reading and remembers a byte offset.
+
+## Log location
+
+Modern Hearthstone writes one folder per launch:
+
+```text
+F:\Battle.net\Hearthstone\Logs\Hearthstone_2026_12_10_11_17_33\Power.log
+```
+
+Battlegrounds Studio accepts either a folder containing `Power.log` directly or a
+parent `Logs` folder; in the latter case it selects the child folder with the
+newest `Power.log`.
+
+## Enabling Power.log
+
+Hearthstone only writes `Power.log` when its diagnostic config enables it. A game
+update or Battle.net repair can remove that config, which leaves the folder with
+only `Hearthstone.log` and other low-detail logs.
+
+Create `<Hearthstone install>\log.config` (next to `Hearthstone.exe`, not inside
+`Logs\`) with:
+
+```ini
+[Power]
+LogLevel=1
+FilePrinting=true
+ConsolePrinting=false
+ScreenPrinting=false
+Verbose=true
+```
+
+Then fully exit and relaunch Hearthstone. A new
+`Logs\Hearthstone_<timestamp>\Power.log` appears once the game reaches the main
+menu. If the file is still absent, confirm the game is not writing to a different
+install and use Settings → log directory → **Use path** to point at the actual
+folder.
+
+## Discovery
+
+Discovery order (`app/agent/log_discovery.py`):
+
+1. Manual override from settings (`capture_log_dir`) — confidence 1.00.
+2. `BGS_AGENT__LOG_DIR` environment variable — 0.95.
+3. The running `Hearthstone.exe` path (`<exe_dir>\Logs`) — 0.99, plus
+   `<exe_dir>\Hearthstone\Logs` — 0.90. This is what makes Battle.net-managed
+   installs work even when the Windows registry has no Blizzard key.
+4. Known Blizzard/Steam/Program Files locations and registry `InstallLocation`.
+5. A shallow scan of local drive roots for common Battle.net/Hearthstone layouts
+   — 0.55.
+
+Candidates are deduplicated case-insensitively and ranked by
+`has_power_log`, `exists`, then confidence. A folder with a `Power.log` wins over
+a folder without one.
+
+Each game launch creates a new timestamped folder. When the agent sees the game
+process appear after being absent, it invalidates the cache (`rescan()`) so the
+new folder is selected instead of the previous game's file.
+
+The launch folder itself is created before `Power.log`; the agent therefore
+selects and watches the newest timestamped folder even while the log is still
+absent, and attaches within one poll (0.5 s) when the game starts writing.
+If the app is restarted during a live game, the tailer rewinds from its stored
+offset to the current game's `CREATE_GAME` line instead of silently starting at
+EOF; a finished game (terminal `PLAYSTATE`/`STATE` marker after the last
+`CREATE_GAME`) is still skipped.
+
+## Incremental reading
+
+`PowerLogTailer`:
+
+- starts at the persisted offset, or at EOF when no offset exists (so the first
+  run does not replay an old game);
+- reads at most 8 MB per poll with a 0.5 s file poll interval;
+- buffers a trailing partial line and only parses complete lines;
+- detects truncation (`size < offset`) and rotation, resets to 0, reports
+  `rotated=True`;
+- tolerates UTF-8 decoding errors with replacement instead of crashing;
+- reports a missing file as a normal status, not an exception.
+
+The offset is persisted to `log_source_state` after each batch, so a restart
+continues where it stopped.
+
+## Parser contract
+
+`PowerLogParser.version = "power-log/1.1"`. Each `ParsedEvent` carries an event
+type, a payload, a confidence, and optionally the raw line. Only stable markers
+are interpreted:
+
+| Trigger | Event | Confidence |
+| --- | --- | --- |
+| `CREATE_GAME` | `GAME_STARTED` | 0.90 |
+| `TAG_CHANGE Entity=GameEntity tag=TURN` | `TURN_CHANGED` | 0.70 |
+| `tag=STEP` | `GAME_PHASE_CHANGED` | 0.60 |
+| `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
+| `tag=STATE value=COMPLETE` | `GAME_ENDED` | 0.80 |
+| `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
+| `STEP` leaves combat to `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragBuy` + target to `HAND` | `MINION_PURCHASED` | 0.80 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragSell` + target to `SETASIDE` | `MINION_SOLD` | 0.80 |
+| `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
+| `TAG_CHANGE` local hero `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
+| `PLAYER_LEADERBOARD_PLACE` confirmed for local player | `PLAYER_RESULT` | 0.80 |
+| `PLAYSTATE=WON` with no placement | `PLAYER_RESULT` rank 1 | 0.85 |
+| `FULL_ENTITY` + `HERO_ENTITY` (real BG hero) | `HERO_IDENTIFIED` | 0.70 |
+| `Player ... CardID=*HERO*` (synthetic fallback) | `HERO_IDENTIFIED` | 0.60 |
+
+Rules:
+
+- Lines containing `PowerTaskList.DebugPrintPower()` are ignored because the log
+  repeats each GameState line in that task-list stream.
+- `TB_BaconShop_DragBuy_Spell` is not counted as a normal purchase; it is a
+  hero-power/spell variant that can target other players' minions.
+- `TB_BaconShop_HERO_PH` placeholder heroes are ignored.
+- Lines before `CREATE_GAME` are ignored.
+- After `GAME_ENDED`, further lines are ignored until a new `CREATE_GAME`.
+- Repeated turns/steps are suppressed; `GAME_ENDED` is emitted at most once.
+- A `PLAYSTATE` is only trusted for terminal values (`WON`, `LOST`, `TIED`);
+  intermediate play states are not interpreted as a result.
+- No hero, rank, or MMR is invented. If the log does not identify a hero, the UI
+  says "Not identified".
+
+Timestamps are parsed from the log prefix (`D 11:17:33.123`) as local time and
+converted to UTC. If the resulting time is more than two hours in the future
+(midnight rollover), one day is subtracted.
+
+## Session mapping
+
+- `GAME_STARTED` opens a `game_session` with `source=LOG`, `confidence=0.9` and
+  starts the recorder.
+- `GAME_ENDED` schedules the recorder stop after
+  `capture_stop_delay_seconds`, preserving the final seconds of the match.
+- Process exit ends a log session after a 30 second grace period if no
+  `GAME_ENDED` arrived; `stop_reason` records the cause.
+- If no `Power.log` source is available and `capture_fallback_record` is true, a
+  `PROCESS_FALLBACK` session starts `capture_fallback_seconds` after the process
+  is first seen. Its confidence is 0.5 and the UI labels it as fallback.
+
+## Privacy
+
+`privacy_keep_raw_lines` controls whether raw log lines are stored in
+`game_event.raw_line`. Raw lines may contain player names; keep the setting off
+for shared machines. Never publish raw logs.
+
+## Known limits
+
+- The parser understands lifecycle markers, not full board state, minions, or
+  MMR. Those require a richer protocol implementation and validation against many
+  game builds.
+- Hearthstone log format is not a stable public API; patterns can change between
+  builds. The version string exists so future parsers can coexist.
+- `Power.log` can be large during a long session (tens of MB). The tailer is
+  incremental, but a full replay is intentionally capped at 8 MB per poll.

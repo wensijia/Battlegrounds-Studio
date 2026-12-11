@@ -1,30 +1,29 @@
-# 05 — Game Log Analysis
+> **中文** · [English](05-game-log-analysis.en.md)
 
-Battlegrounds Studio reads Hearthstone's `Power.log` **passively**. It never
-injects code, attaches a debugger, hooks the process, or reads game memory. The
-log is a file the game writes for its own diagnostics; the agent only opens it for
-reading and remembers a byte offset.
+# 05 — 游戏日志分析
 
-## Log location
+Battlegrounds Studio **被动**读取炉石传说的 `Power.log`。它绝不注入代码、附加调试器、
+挂钩进程或读取游戏内存。该日志是游戏为自身诊断而写入的文件；采集代理只以读取方式打开
+它，并记住一个字节偏移量。
 
-Modern Hearthstone writes one folder per launch:
+## 日志位置
+
+现代版本的炉石传说每次启动都会写入一个文件夹：
 
 ```text
 F:\Battle.net\Hearthstone\Logs\Hearthstone_2026_12_10_11_17_33\Power.log
 ```
 
-Battlegrounds Studio accepts either a folder containing `Power.log` directly or a
-parent `Logs` folder; in the latter case it selects the child folder with the
-newest `Power.log`.
+Battlegrounds Studio 既接受直接包含 `Power.log` 的文件夹，也接受上级 `Logs` 文件夹；
+对于后者，它会选择 `Power.log` 最新的子文件夹。
 
-## Enabling Power.log
+## 启用 Power.log
 
-Hearthstone only writes `Power.log` when its diagnostic config enables it. A game
-update or Battle.net repair can remove that config, which leaves the folder with
-only `Hearthstone.log` and other low-detail logs.
+只有当诊断配置启用时，炉石传说才会写入 `Power.log`。游戏更新或 Battle.net 修复可能
+移除该配置，导致文件夹里只剩下 `Hearthstone.log` 以及其他低细节日志。
 
-Create `<Hearthstone install>\log.config` (next to `Hearthstone.exe`, not inside
-`Logs\`) with:
+创建 `<Hearthstone install>\log.config`（位于 `Hearthstone.exe` 旁边，而不是
+`Logs\` 内部），内容为：
 
 ```ini
 [Power]
@@ -35,64 +34,53 @@ ScreenPrinting=false
 Verbose=true
 ```
 
-Then fully exit and relaunch Hearthstone. A new
-`Logs\Hearthstone_<timestamp>\Power.log` appears once the game reaches the main
-menu. If the file is still absent, confirm the game is not writing to a different
-install and use Settings → log directory → **Use path** to point at the actual
-folder.
+然后完全退出并重新启动炉石传说。游戏进入主菜单后，会出现新的
+`Logs\Hearthstone_<timestamp>\Power.log`。如果该文件仍然不存在，请确认游戏没有写入
+其他安装目录，并使用 设置 → 日志目录 → **使用路径** 指向实际文件夹。
 
-## Discovery
+## 发现
 
-Discovery order (`app/agent/log_discovery.py`):
+发现顺序（`app/agent/log_discovery.py`）：
 
-1. Manual override from settings (`capture_log_dir`) — confidence 1.00.
-2. `BGS_AGENT__LOG_DIR` environment variable — 0.95.
-3. The running `Hearthstone.exe` path (`<exe_dir>\Logs`) — 0.99, plus
-   `<exe_dir>\Hearthstone\Logs` — 0.90. This is what makes Battle.net-managed
-   installs work even when the Windows registry has no Blizzard key.
-4. Known Blizzard/Steam/Program Files locations and registry `InstallLocation`.
-5. A shallow scan of local drive roots for common Battle.net/Hearthstone layouts
-   — 0.55.
+1. 设置中的手动覆盖（`capture_log_dir`）——置信度 1.00。
+2. `BGS_AGENT__LOG_DIR` 环境变量——0.95。
+3. 运行中的 `Hearthstone.exe` 路径（`<exe_dir>\Logs`）——0.99，以及
+   `<exe_dir>\Hearthstone\Logs`——0.90。正是这一点让 Battle.net 托管的安装也能
+   工作，即使 Windows 注册表中没有 Blizzard 键。
+4. 已知的 Blizzard/Steam/Program Files 位置以及注册表 `InstallLocation`。
+5. 对本地磁盘根目录做浅层扫描，查找常见的 Battle.net/炉石传说目录结构——0.55。
 
-Candidates are deduplicated case-insensitively and ranked by
-`has_power_log`, `exists`, then confidence. A folder with a `Power.log` wins over
-a folder without one.
+候选路径会按不区分大小写去重，并依次按 `has_power_log`、`exists`、置信度排序。
+含 `Power.log` 的文件夹优先于不含的文件夹。
 
-Each game launch creates a new timestamped folder. When the agent sees the game
-process appear after being absent, it invalidates the cache (`rescan()`) so the
-new folder is selected instead of the previous game's file.
+每次启动游戏都会创建新的带时间戳文件夹。当采集代理看到游戏进程在消失后重新出现时，
+会使缓存失效（`rescan()`），从而选择新文件夹，而不是上一局游戏的文件。
 
-The launch folder itself is created before `Power.log`; the agent therefore
-selects and watches the newest timestamped folder even while the log is still
-absent, and attaches within one poll (0.5 s) when the game starts writing.
-If the app is restarted during a live game, the tailer rewinds from its stored
-offset to the current game's `CREATE_GAME` line instead of silently starting at
-EOF; a finished game (terminal `PLAYSTATE`/`STATE` marker after the last
-`CREATE_GAME`) is still skipped.
+启动文件夹本身在 `Power.log` 之前就已创建；因此即使日志尚不存在，采集代理也会选择并
+监视最新的带时间戳文件夹，并在游戏开始写入后的一个轮询周期（0.5 秒）内完成接入。
+如果应用在进行中的游戏期间重启，尾部读取器会从已存储的偏移量回退到当前游戏的
+`CREATE_GAME` 行，而不是静默地从 EOF 开始；已结束的游戏（最后一个 `CREATE_GAME`
+之后出现终止性的 `PLAYSTATE`/`STATE` 标记）仍会被跳过。
 
-## Incremental reading
+## 增量读取
 
-`PowerLogTailer`:
+`PowerLogTailer`：
 
-- starts at the persisted offset, or at EOF when no offset exists (so the first
-  run does not replay an old game);
-- reads at most 8 MB per poll with a 0.5 s file poll interval;
-- buffers a trailing partial line and only parses complete lines;
-- detects truncation (`size < offset`) and rotation, resets to 0, reports
-  `rotated=True`;
-- tolerates UTF-8 decoding errors with replacement instead of crashing;
-- reports a missing file as a normal status, not an exception.
+- 从持久化的偏移量开始；若不存在偏移量，则从 EOF 开始（因此首次运行不会重放旧对局）；
+- 每次轮询最多读取 8 MB，文件轮询间隔为 0.5 秒；
+- 缓冲末尾不完整的行，只解析完整的行；
+- 检测截断（`size < offset`）与轮转，重置为 0，并报告 `rotated=True`；
+- 以替换字符容忍 UTF-8 解码错误，而不是崩溃；
+- 把文件缺失当作普通状态报告，而不是异常。
 
-The offset is persisted to `log_source_state` after each batch, so a restart
-continues where it stopped.
+每批读取后，偏移量会持久化到 `log_source_state`，因此重启后会从停止处继续。
 
-## Parser contract
+## 解析器契约
 
-`PowerLogParser.version = "power-log/1.1"`. Each `ParsedEvent` carries an event
-type, a payload, a confidence, and optionally the raw line. Only stable markers
-are interpreted:
+`PowerLogParser.version = "power-log/1.1"`。每个 `ParsedEvent` 携带事件类型、载荷、
+置信度，以及可选的原始行。只解释稳定的标记：
 
-| Trigger | Event | Confidence |
+| 触发条件 | 事件 | 置信度 |
 | --- | --- | --- |
 | `CREATE_GAME` | `GAME_STARTED` | 0.90 |
 | `TAG_CHANGE Entity=GameEntity tag=TURN` | `TURN_CHANGED` | 0.70 |
@@ -100,59 +88,55 @@ are interpreted:
 | `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
 | `tag=STATE value=COMPLETE` | `GAME_ENDED` | 0.80 |
 | `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
-| `STEP` leaves combat to `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
-| `BLOCK_START ... cardId=TB_BaconShop_DragBuy` + target to `HAND` | `MINION_PURCHASED` | 0.80 |
-| `BLOCK_START ... cardId=TB_BaconShop_DragSell` + target to `SETASIDE` | `MINION_SOLD` | 0.80 |
+| `STEP` 从战斗转出到 `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragBuy`，目标为 `HAND` | `MINION_PURCHASED` | 0.80 |
+| `BLOCK_START ... cardId=TB_BaconShop_DragSell`，目标为 `SETASIDE` | `MINION_SOLD` | 0.80 |
 | `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
-| `TAG_CHANGE` local hero `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
-| `PLAYER_LEADERBOARD_PLACE` confirmed for local player | `PLAYER_RESULT` | 0.80 |
-| `PLAYSTATE=WON` with no placement | `PLAYER_RESULT` rank 1 | 0.85 |
-| `FULL_ENTITY` + `HERO_ENTITY` (real BG hero) | `HERO_IDENTIFIED` | 0.70 |
-| `Player ... CardID=*HERO*` (synthetic fallback) | `HERO_IDENTIFIED` | 0.60 |
+| `TAG_CHANGE` 本地英雄 `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
+| `PLAYER_LEADERBOARD_PLACE` 确认为本地玩家 | `PLAYER_RESULT` | 0.80 |
+| `PLAYSTATE=WON` 且无排名信息 | `PLAYER_RESULT` 排名 1 | 0.85 |
+| `FULL_ENTITY` + `HERO_ENTITY`（真实的酒馆战棋英雄） | `HERO_IDENTIFIED` | 0.70 |
+| `Player ... CardID=*HERO*`（合成回退） | `HERO_IDENTIFIED` | 0.60 |
 
-Rules:
+规则：
 
-- Lines containing `PowerTaskList.DebugPrintPower()` are ignored because the log
-  repeats each GameState line in that task-list stream.
-- `TB_BaconShop_DragBuy_Spell` is not counted as a normal purchase; it is a
-  hero-power/spell variant that can target other players' minions.
-- `TB_BaconShop_HERO_PH` placeholder heroes are ignored.
-- Lines before `CREATE_GAME` are ignored.
-- After `GAME_ENDED`, further lines are ignored until a new `CREATE_GAME`.
-- Repeated turns/steps are suppressed; `GAME_ENDED` is emitted at most once.
-- A `PLAYSTATE` is only trusted for terminal values (`WON`, `LOST`, `TIED`);
-  intermediate play states are not interpreted as a result.
-- No hero, rank, or MMR is invented. If the log does not identify a hero, the UI
-  says "Not identified".
+- 包含 `PowerTaskList.DebugPrintPower()` 的行会被忽略，因为日志会在该任务列表流中
+  重复每一行 GameState。
+- `TB_BaconShop_DragBuy_Spell` 不计为普通购买；它是英雄技能/法术变体，可以指定其他
+  玩家的随从为目标。
+- `TB_BaconShop_HERO_PH` 占位英雄会被忽略。
+- `CREATE_GAME` 之前的行会被忽略。
+- `GAME_ENDED` 之后，后续行会被忽略，直到出现新的 `CREATE_GAME`。
+- 重复的回合/阶段会被抑制；`GAME_ENDED` 最多发出一次。
+- 只信任终止性的 `PLAYSTATE` 值（`WON`、`LOST`、`TIED`）；中间游戏状态不会被解释为
+  结果。
+- 不会臆造英雄、排名或 MMR。如果日志未识别出英雄，UI 会显示 "Not identified"（未识别）。
 
-Timestamps are parsed from the log prefix (`D 11:17:33.123`) as local time and
-converted to UTC. If the resulting time is more than two hours in the future
-(midnight rollover), one day is subtracted.
+时间戳从日志前缀（`D 11:17:33.123`）按本地时间解析，并转换为 UTC。如果得到的时间比
+当前时间超前两小时以上（跨午夜回绕），则减去一天。
 
-## Session mapping
+## 对局映射
 
-- `GAME_STARTED` opens a `game_session` with `source=LOG`, `confidence=0.9` and
-  starts the recorder.
-- `GAME_ENDED` schedules the recorder stop after
-  `capture_stop_delay_seconds`, preserving the final seconds of the match.
-- Process exit ends a log session after a 30 second grace period if no
-  `GAME_ENDED` arrived; `stop_reason` records the cause.
-- If no `Power.log` source is available and `capture_fallback_record` is true, a
-  `PROCESS_FALLBACK` session starts `capture_fallback_seconds` after the process
-  is first seen. Its confidence is 0.5 and the UI labels it as fallback.
+- `GAME_STARTED` 以 `source=LOG`、`confidence=0.9` 打开一个 `game_session`，并启动
+  录像器。
+- `GAME_ENDED` 在 `capture_stop_delay_seconds` 之后安排停止录像，以保留对局的最后
+  几秒。
+- 如果没有收到 `GAME_ENDED`，进程退出会在 30 秒宽限期后结束日志对局；`stop_reason`
+  记录原因。
+- 如果没有可用的 `Power.log` 源且 `capture_fallback_record` 为 true，则在首次看到
+  进程后 `capture_fallback_seconds` 启动一个 `PROCESS_FALLBACK` 对局。其置信度为
+  0.5，UI 会把它标注为回退。
 
-## Privacy
+## 隐私
 
-`privacy_keep_raw_lines` controls whether raw log lines are stored in
-`game_event.raw_line`. Raw lines may contain player names; keep the setting off
-for shared machines. Never publish raw logs.
+`privacy_keep_raw_lines` 控制是否把原始日志行存入 `game_event.raw_line`。原始行可能
+包含玩家名称；在共用电脑上请保持该设置关闭。绝不要发布原始日志。
 
-## Known limits
+## 已知限制
 
-- The parser understands lifecycle markers, not full board state, minions, or
-  MMR. Those require a richer protocol implementation and validation against many
-  game builds.
-- Hearthstone log format is not a stable public API; patterns can change between
-  builds. The version string exists so future parsers can coexist.
-- `Power.log` can be large during a long session (tens of MB). The tailer is
-  incremental, but a full replay is intentionally capped at 8 MB per poll.
+- 解析器只理解生命周期标记，不理解完整棋盘状态、随从或 MMR。这些需要更丰富的协议
+  实现，并针对大量游戏版本进行验证。
+- 炉石传说日志格式不是稳定的公共 API；匹配模式可能在不同版本间变化。版本字符串的
+  存在是为了让未来的解析器可以共存。
+- 在长时间对局中，`Power.log` 可能很大（数十 MB）。尾部读取器是增量的，但完整重放
+  被有意限制为每次轮询 8 MB。

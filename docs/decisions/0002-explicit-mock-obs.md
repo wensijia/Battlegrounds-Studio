@@ -1,35 +1,33 @@
-# ADR 0002 — Mock OBS is explicit, never a silent fallback
+> **中文** · [English](0002-explicit-mock-obs.en.md)
 
-- Status: accepted
-- Date: 2026-12-10
-- Deciders: implementation
+# ADR 0002 —— Mock OBS 必须显式启用，绝不作为静默回退
 
-## Context
+- 状态：已接受
+- 日期：2026-12-10
+- 决策者：实现
 
-Developers and reviewers often run the app without OBS Studio. If the recorder
-silently substituted synthetic footage when OBS was unavailable, a session could
-look successful while containing no real gameplay. That would corrupt the
-library and make every later analysis meaningless.
+## 背景
 
-## Decision
+开发者和评审者经常在没有 OBS Studio 的情况下运行应用。如果录制器在 OBS 不可用时静默替换为
+合成画面，对局可能看起来成功，却不包含任何真实游戏内容。这会污染对局库，并使之后的所有分析
+失去意义。
 
-OBS behaviour is selected by `BGS_OBS__MODE`:
+## 决策
 
-- `auto` (default): attempt a real obs-websocket connection. On failure the
-  recording is marked `UNAVAILABLE`/`FAILED` with an error message. No synthetic
-  file is created.
-- `real`: same as `auto` but never considers mock.
-- `mock`: explicitly use `MockObsClient`, which renders a playable testsrc clip
-  after "stop". The UI and `recording.source` show `MOCK`.
+OBS 行为由 `BGS_OBS__MODE` 选择：
 
-The agent never changes mode on its own. Mock recordings are real MP4 files
-under `data/recordings/<session_id>/`, so the rest of the pipeline can be tested.
+- `auto`（默认）：尝试建立真实的 obs-websocket 连接。失败时，录像被标记为
+  `UNAVAILABLE`/`FAILED`，并附带错误信息。不会创建合成文件。
+- `real`：与 `auto` 相同，但从不考虑 mock。
+- `mock`：显式使用 `MockObsClient`，它在“停止”后渲染一个可播放的 testsrc 片段。界面和
+  `recording.source` 显示 `MOCK`。
 
-## Consequences
+采集代理绝不会自行更改模式。mock 录像是 `data/recordings/<session_id>/` 下的真实 MP4 文件，
+因此流水线的其余部分可以测试。
 
-- A demo without OBS requires a deliberate flag and is visibly labelled.
-- Reviewers can trust `source=OBS`; a missing OBS produces a failure, not fake
-  evidence.
-- The UI needs a mock badge and the settings page must explain the mode.
-- Future adapters (other capture backends) must follow the same rule: explicit
-  selection, explicit provenance.
+## 影响
+
+- 没有 OBS 的演示需要主动指定标志，并且会被明显标注。
+- 评审者可以信任 `source=OBS`；缺少 OBS 会产生失败，而不是虚假证据。
+- 界面需要 mock 徽标，设置页必须说明该模式。
+- 未来的适配器（其他采集后端）必须遵循同一规则：显式选择、显式来源。

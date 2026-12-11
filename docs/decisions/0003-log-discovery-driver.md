@@ -1,39 +1,35 @@
-# ADR 0003 — Log discovery is driven by the running game process
+> **中文** · [English](0003-log-discovery-driver.en.md)
 
-- Status: accepted
-- Date: 2026-12-10
-- Deciders: implementation
+# ADR 0003 —— 日志发现由运行中的游戏进程驱动
 
-## Context
+- 状态：已接受
+- 日期：2026-12-10
+- 决策者：实现
 
-The first discovery implementation used the Windows registry (`InstallLocation`),
-known Steam libraries and Program Files paths. On the development machine
-Hearthstone is installed through Battle.net at `F:\Battle.net\Hearthstone` and
-the registry had no Blizzard key, so every candidate was `exists=False` and the
-agent could not find `Power.log`.
+## 背景
 
-Modern Hearthstone also writes one folder per launch
-(`Logs\Hearthstone_YYYY_MM_DD_HH_MM_SS\Power.log`) instead of `Logs\Power.log`.
+最初的发现实现使用 Windows 注册表（`InstallLocation`）、已知的 Steam 库和 Program Files
+路径。在开发机上，炉石传说通过 Battle.net 安装在 `F:\Battle.net\Hearthstone`，而注册表中
+没有暴雪键，因此所有候选都是 `exists=False`，采集代理无法找到 `Power.log`。
 
-## Decision
+现代炉石传说还会为每次启动写入一个文件夹
+（`Logs\Hearthstone_YYYY_MM_DD_HH_MM_SS\Power.log`），而不是 `Logs\Power.log`。
 
-1. Ask the running process for its executable path via `psutil` (`exe`), and add
-   `<exe_dir>\Logs` with confidence 0.99 and `<exe_dir>\Hearthstone\Logs` with
-   0.90. This works regardless of installer or drive.
-2. Keep registry/Steam/Program Files and a shallow drive scan as lower-confidence
-   fallbacks (0.55).
-3. If a candidate directory does not contain `Power.log` directly, inspect its
-   child folders and prefer the one whose `Power.log` has the newest mtime.
-4. When the game process appears after being absent, invalidate the cached
-   selection so a new timestamped folder is picked up.
-5. A manual override always wins and is validated as an absolute existing
-   directory.
+## 决策
 
-## Consequences
+1. 通过 `psutil`（`exe`）向运行中的进程询问其可执行文件路径，并以 0.99 的置信度加入
+   `<exe_dir>\Logs`，以 0.90 的置信度加入 `<exe_dir>\Hearthstone\Logs`。这不受安装器或
+   驱动器影响。
+2. 保留注册表/Steam/Program Files 和浅层磁盘扫描，作为置信度较低（0.55）的回退方案。
+3. 如果候选目录下没有直接的 `Power.log`，则检查其子文件夹，并优先选择 `Power.log` 的
+   mtime 最新的那个。
+4. 当游戏进程从不存在变为出现时，使缓存的选择失效，以便接收新的时间戳文件夹。
+5. 手动覆盖始终优先，并按绝对且存在的目录进行校验。
 
-- Battle.net installs on any drive are found without configuration.
-- Discovery performs process enumeration and a shallow drive scan; both are
-  cheap and bounded. It does not recursively walk disks.
-- The selected folder is a child folder, which is what the "Use path" UI shows.
-- If the game is not running and no manual path is set, discovery may legitimately
-  return nothing; the agent reports `NOT_CONFIGURED` instead of guessing.
+## 影响
+
+- 任何驱动器上的 Battle.net 安装都无需配置即可找到。
+- 发现过程会执行进程枚举和浅层磁盘扫描；两者开销小且有界。它不会递归遍历磁盘。
+- 选中的是子文件夹，也就是“Use path”界面所显示的内容。
+- 如果游戏未运行且未设置手动路径，发现过程可能合理地返回空；采集代理会报告
+  `NOT_CONFIGURED`，而不是猜测。

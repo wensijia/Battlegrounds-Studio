@@ -1,6 +1,8 @@
-# 02 — Architecture
+> **中文** · [English](02-architecture.en.md)
 
-## Shape
+# 02 — 架构
+
+## 结构
 
 ```text
 ┌──────────────────────────────┐        ┌──────────────────────────────────┐
@@ -19,80 +21,72 @@
                                         └──────────────────────────────────┘
 ```
 
-One process serves the API and (optionally) the built UI. A Tauri shell wraps
-the same SPA for a native window. There is no server-side scheduler: the capture
-agent is a supervised asyncio task inside the API process, and every state change
-is written to SQLite before a WebSocket notification is published.
+一个进程同时提供 API 和（可选的）构建后的 UI。Tauri 外壳把同一个 SPA 包装成原生窗口。
+没有服务端调度器：采集代理是 API 进程内受监督的 asyncio 任务，每次状态变更都会先写入
+SQLite，然后才发布 WebSocket 通知。
 
-## Backend packages
+## 后端包
 
-| Path | Responsibility |
+| 路径 | 职责 |
 | --- | --- |
-| `app/core/config.py` | `Settings` (pydantic-settings, `BGS_` prefix), storage paths, OBS and agent settings |
-| `app/core/db.py` | Engine factory with WAL/foreign keys/busy timeout, session factory |
-| `app/core/logging.py` | structlog + rotating file log, secret redaction |
-| `app/core/paths.py` | `StorageLayout`, path containment validation |
-| `app/core/security.py` | `SecretStore` protocol, DPAPI implementation, memory store |
-| `app/core/events.py` | In-process fan-out to WebSocket clients |
-| `app/models/` | SQLAlchemy 2 models for all section-9 tables |
-| `app/schemas/` | Pydantic request/response models |
-| `app/services/` | Profiles, config, sessions, dashboard, directory statistics, analysis runs |
-| `app/agent/` | Capture loop and adapters for process, log and OBS |
-| `app/analysis/` | Timeline mapping, event detector, scoring rules, segment generation |
-| `app/api/` | Routers, dependencies, WebSocket endpoint |
-| `app/container.py` | Composition root: settings → engine → services → agent |
-| `app/main.py` | App factory, lifespan, error envelope, SPA hosting |
-| `migrations/` | Alembic environment and initial schema |
+| `app/core/config.py` | `Settings`（pydantic-settings，`BGS_` 前缀）、存储路径、OBS 与代理设置 |
+| `app/core/db.py` | 引擎工厂（WAL/外键/忙等待超时）、数据库会话工厂 |
+| `app/core/logging.py` | structlog + 轮转文件日志、敏感信息脱敏 |
+| `app/core/paths.py` | `StorageLayout`、路径包含校验 |
+| `app/core/security.py` | `SecretStore` 协议、DPAPI 实现、内存存储 |
+| `app/core/events.py` | 进程内扇出到 WebSocket 客户端 |
+| `app/models/` | 第 9 节所有表的 SQLAlchemy 2 模型 |
+| `app/schemas/` | Pydantic 请求/响应模型 |
+| `app/services/` | 档案、配置、对局、仪表盘、目录统计、分析运行 |
+| `app/agent/` | 采集循环，以及进程、日志和 OBS 适配器 |
+| `app/analysis/` | 时间线映射、事件检测器、评分规则、片段生成 |
+| `app/api/` | 路由、依赖、WebSocket 端点 |
+| `app/container.py` | 组合根：设置 → 引擎 → 服务 → 代理 |
+| `app/main.py` | 应用工厂、生命周期、错误信封、SPA 托管 |
+| `migrations/` | Alembic 环境与初始 schema |
 
-## Capture flow
+## 采集流程
 
-1. `CaptureAgent._tick()` polls the process list (`psutil`) every
-   `capture_poll_seconds`.
-2. When Hearthstone appears for the first time, `rescan()` invalidates the cached
-   log folder, because each game launch writes a new timestamped folder.
-3. `discover_log_dirs()` ranks candidates (manual override, `BGS_AGENT__LOG_DIR`,
-   running process path, known installs, drive scan). The newest folder that
-   contains `Power.log` is selected.
-4. `PowerLogTailer` reads only bytes after the persisted offset. The first read of
-   a new file starts at EOF so old games are not replayed.
-5. `PowerLogParser.feed()` emits `ParsedEvent` values with a confidence score.
-6. `GAME_STARTED` creates a `game_session` (source `LOG`) and starts the
-   recorder. `GAME_ENDED` schedules a stop after `capture_stop_delay_seconds`.
-7. On stop, ffprobe metadata is stored on the `recording` row; the session is
-   marked `COMPLETED` and the event bus publishes `session.ended`.
-8. Each event is inserted into `game_event` and the tailer offset is persisted in
-   `log_source_state` so a restart resumes at the right byte.
+1. `CaptureAgent._tick()` 每隔 `capture_poll_seconds` 轮询一次进程列表（`psutil`）。
+2. 当炉石传说首次出现时，`rescan()` 会让缓存的日志文件夹失效，因为每次启动游戏都会写入
+   一个带时间戳的新文件夹。
+3. `discover_log_dirs()` 对候选路径排序（手动覆盖、`BGS_AGENT__LOG_DIR`、运行进程路径、
+   已知安装位置、磁盘扫描）。最终选择包含 `Power.log` 的最新文件夹。
+4. `PowerLogTailer` 只读取已持久化偏移量之后的字节。新文件的首次读取从 EOF 开始，因此
+   不会重放旧对局。
+5. `PowerLogParser.feed()` 产出带置信度评分的 `ParsedEvent`。
+6. `GAME_STARTED` 创建 `game_session`（来源 `LOG`）并启动录像器。`GAME_ENDED` 在
+   `capture_stop_delay_seconds` 之后安排停止。
+7. 停止时，ffprobe 元数据写入 `recording` 行；对局被标记为 `COMPLETED`，事件总线发布
+   `session.ended`。
+8. 每个事件都会插入 `game_event`，尾部读取器的偏移量持久化到 `log_source_state`，
+   以便重启后从正确的字节位置继续。
 
-## Failure handling
+## 失败处理
 
-- OBS unavailable: recording row becomes `UNAVAILABLE`/`FAILED` with
-  `error_message`; the session still ends cleanly.
-- Log file disappears or rotates: tailer reports `rotated`; the agent re-resolves
-  the source on the next tick.
-- Process exits without `GAME_ENDED`: the session stops after a 30 second grace
-  period and is recorded as `PROCESS_EXIT`.
-- API restart: recovery marks open sessions/recordings `INTERRUPTED` with
-  `stop_reason=AGENT_RESTART`; no fake "recording" state survives.
-- Database writes are transactional per event; a failed insert is logged and does
-  not abort the capture loop.
+- OBS 不可用：录像行变为 `UNAVAILABLE`/`FAILED`，并带上 `error_message`；对局仍会
+  正常结束。
+- 日志文件消失或轮转：尾部读取器报告 `rotated`；代理在下一次轮询时重新解析日志源。
+- 进程退出但没有 `GAME_ENDED`：对局在 30 秒宽限期后停止，并记录为 `PROCESS_EXIT`。
+- API 重启：恢复流程把未结束的对局/录像标记为 `INTERRUPTED`，并设置
+  `stop_reason=AGENT_RESTART`；不会残留虚假的“录制中”状态。
+- 数据库写入按事件事务化；插入失败会记录日志，但不会中断采集循环。
 
-## Frontend structure
+## 前端结构
 
-| Path | Responsibility |
+| 路径 | 职责 |
 | --- | --- |
-| `src/api/client.ts` | Fetch wrapper, error envelope, Tauri-aware origin, WS URL |
-| `src/api/index.ts` | Typed endpoint modules (`profileApi`, `agentApi`, …) |
-| `src/stores/app.ts` | Dashboard state, WebSocket reconnect, toasts, actions |
-| `src/views/` | Dashboard, sessions, session detail, recordings, profiles, settings |
-| `src/components/` | Status pill, stat card, empty state, page header |
-| `src/router.ts` | Hash history so deep links work in Tauri and static hosting |
+| `src/api/client.ts` | Fetch 封装、错误信封、感知 Tauri 的源地址、WS URL |
+| `src/api/index.ts` | 类型化端点模块（`profileApi`、`agentApi` 等） |
+| `src/stores/app.ts` | 仪表盘状态、WebSocket 重连、toast 提示、操作 |
+| `src/views/` | 仪表盘、对局、对局详情、录像、档案、设置 |
+| `src/components/` | 状态标签、统计卡片、空状态、页面头部 |
+| `src/router.ts` | Hash 历史模式，使深链接在 Tauri 和静态托管中可用 |
 
-The UI is read-mostly: it renders server state and calls explicit action
-endpoints. It never derives game facts on its own.
+UI 以只读为主：它渲染服务器状态，并调用显式的操作端点。它从不自行推断游戏事实。
 
-## Boundaries and adapters
+## 边界与适配器
 
-OBS, game logs, FFmpeg, LLM, TTS and publishing are adapter seams. Only the OBS
-and log adapters (plus ffprobe metadata reading and the mock recorder) are
-implemented in Phase 0–2. Video rendering and publishing are deliberately absent;
-see `06-video-pipeline.md` and `07-publish-adapters.md`.
+OBS、游戏日志、FFmpeg、LLM、TTS 和发布都是适配器接缝。阶段 0–2 只实现了 OBS 与日志
+适配器（外加 ffprobe 元数据读取和模拟录像器）。视频渲染与发布是刻意缺省的；参见
+`06-video-pipeline.md` 和 `07-publish-adapters.md`。
