@@ -86,7 +86,8 @@ def test_late_attach_rewinds_to_live_game(
     asyncio.run(agent._poll_log())
 
     assert agent._tailer is not None
-    assert agent._tailer.offset == 0
+    assert agent._tailer.offset == path.stat().st_size
+    assert agent._active_session_id is not None
 
 
 def test_power_tasklist_create_game_does_not_hide_gamestate(tmp_path: Path) -> None:

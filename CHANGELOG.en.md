@@ -5,6 +5,16 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.5] - 2026-12-11
+
+### Fixed
+
+- Replay after a late log attach is now parsed in the same poll instead of
+  being discarded and rewound again. Fixes sessions and OBS recording
+  starting one to two minutes after the match had already begun.
+- Added a regression assertion that the replay tick must create the session,
+  not merely reset the tailer offset.
+
 ## [0.3.4] - 2026-12-11
 
 ### Fixed

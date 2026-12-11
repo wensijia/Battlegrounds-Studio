@@ -419,7 +419,10 @@ class CaptureAgent:
             if live_offset is not None and live_offset < self._tailer.offset:
                 # The agent attached after CREATE_GAME (eg. the file appeared
                 # late or was unreadable). Rewind and replay the live match so
-                # the session and OBS recording are not lost.
+                # the session and OBS recording are not lost. Poll again in
+                # this same tick: returning here would discard the replayed
+                # lines and the next tick would rewind again, which can delay
+                # the session for the whole match.
                 logger.warning(
                     "log_late_attach",
                     path=str(self._tailer.path),
@@ -434,7 +437,7 @@ class CaptureAgent:
                 self._parser.reset()
                 self._log_status = LogStatus.OK
                 self._log_detail = None
-                return
+                result = self._tailer.poll()
         if result.error:
             if self._log_path and not self._log_path.exists():
                 self._log_status = LogStatus.MISSING
