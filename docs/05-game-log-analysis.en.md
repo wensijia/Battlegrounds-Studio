@@ -92,7 +92,7 @@ continues where it stopped.
 
 ## Parser contract
 
-`PowerLogParser.version = "power-log/1.2"`. Each `ParsedEvent` carries an event
+`PowerLogParser.version = "power-log/1.3"`. Each `ParsedEvent` carries an event
 type, a payload, a confidence, and optionally the raw line. Only stable markers
 are interpreted:
 
@@ -101,14 +101,15 @@ are interpreted:
 | `CREATE_GAME` | `GAME_STARTED` | 0.90 |
 | `TAG_CHANGE Entity=GameEntity tag=TURN` | `TURN_CHANGED` | 0.70 |
 | `tag=STEP` | `GAME_PHASE_CHANGED` | 0.60 |
-| `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
-| `tag=STATE value=COMPLETE` | `GAME_ENDED` | 0.80 |
+| local hero `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
+| `tag=STATE value=COMPLETE` | `GAME_ENDED` (result from placement) | 0.80 |
 | `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
 | `STEP` leaves combat to `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragBuy` + target to `HAND` | `MINION_PURCHASED` | 0.80 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragSell` + target to `SETASIDE` | `MINION_SOLD` | 0.80 |
 | `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
 | `TAG_CHANGE` local hero `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
+| local hero `tag=PLAYER_TRIPLES` increases | `TRIPLE_CREATED` | 0.80 |
 | `PLAYER_LEADERBOARD_PLACE` confirmed for local player | `PLAYER_RESULT` | 0.80 |
 | `PLAYSTATE=WON` with no placement | `PLAYER_RESULT` rank 1 | 0.85 |
 | `FULL_ENTITY` + `HERO_ENTITY` (real BG hero) | `HERO_IDENTIFIED` | 0.70 |
@@ -131,8 +132,13 @@ Rules:
 - Lines before `CREATE_GAME` are ignored.
 - After `GAME_ENDED`, further lines are ignored until a new `CREATE_GAME`.
 - Repeated turns/steps are suppressed; `GAME_ENDED` is emitted at most once.
-- A `PLAYSTATE` is only trusted for terminal values (`WON`, `LOST`, `TIED`);
-  intermediate play states are not interpreted as a result.
+- A `PLAYSTATE` is only trusted for terminal values (`WON`, `LOST`, `TIED`) on the
+  local hero/player entity; opponents' and minions' play states never decide the
+  match result.
+- Triples come from increases in the local hero's `PLAYER_TRIPLES` counter. This
+  was validated on 17 real games from 2026-12-11: 41 triples across 16 games.
+- When the log only emits `STATE=COMPLETE`, the result is derived from placement:
+  first place is `WON`, every other placement is `LOST`; Battlegrounds has no draw.
 - No hero, rank, or MMR is invented. If the log does not identify a hero, the UI
   says "Not identified".
 

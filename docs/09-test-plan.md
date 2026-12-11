@@ -19,7 +19,7 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-最近一次本地结果：**50 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
+最近一次本地结果：**53 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
 mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生产构建成功
 （72 个模块）。
 
@@ -28,7 +28,7 @@ mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生
 | 文件 | 验证内容 |
 | --- | --- |
 | `tests/test_api.py` | 健康检查 + 请求 ID、错误封装、预置档案、档案 CRUD/重复/空名、通过 `X-Total-Count` 验证按档案隔离对局、配置 PATCH、非法日志目录被拒、仪表盘警告、目录列表 |
-| `tests/test_parser.py` | 完整事件生命周期、每个事件都带日志时间戳、对局前的日志行被忽略、重复 `GAME_ENDED` 被抑制、对局之间的解析器重置、按 `GameAccountId` 识别本地席位、重连快照标记 |
+| `tests/test_parser.py` | 完整事件生命周期、每个事件都带日志时间戳、对局前的日志行被忽略、重复 `GAME_ENDED` 被抑制、对局之间的解析器重置、按 `GameAccountId` 识别本地席位、本地英雄三连、只由本地英雄决定终局结果、重连快照标记 |
 | `tests/test_tailer.py` | 追加 + 半行缓冲、文件缺失、截断/轮转、按最大字节分块 |
 | `tests/test_models.py` | 不带显式 `created_at` 插入 `game_event`（回归测试） |
 | `tests/test_obs_recorder.py` | OBS 收尾竞态：ffprobe 轮询会等到文件稳定且可播放后，才将录像标记为完成 |

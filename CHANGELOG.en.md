@@ -5,6 +5,24 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.4.0] - 2026-12-11
+
+### Added
+
+- Parse the local hero's `PLAYER_TRIPLES` counter and emit `TRIPLE_CREATED`.
+  Validated on 17 real games from 2026-12-11: 41 triples across 16 games.
+- Parser upgraded to `power-log/1.3`; triples now flow into the timeline, key
+  events, and highlight scoring.
+
+### Fixed
+
+- Terminal `PLAYSTATE` is accepted only on the local hero/player entity, so an
+  opponent's or minion's `LOST` can no longer end the match first. When only
+  `STATE=COMPLETE` is present, the result is derived from placement: first place
+  is `WON`, every other placement is `LOST`.
+- Added regression tests for triples, terminal-result ownership, and
+  `STATE=COMPLETE` win/loss (53 backend tests).
+
 ## [0.3.5] - 2026-12-11
 
 ### Fixed

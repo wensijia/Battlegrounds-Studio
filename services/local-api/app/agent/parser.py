@@ -58,7 +58,7 @@ class PowerLogParser:
     lines are ignored instead of guessing game facts.
     """
 
-    version = "power-log/1.2"
+    version = "power-log/1.3"
 
     def __init__(self) -> None:
         self.active = False
@@ -71,6 +71,7 @@ class PowerLogParser:
         self.hero_names: dict[int, str] = {}
         self.hero_identified = False
         self.hero_damage: dict[int, int] = {}
+        self.player_triples = 0
         self.local_hero_entity: int | None = None
         self.placements: dict[int, int] = {}
         self.result_emitted = False
@@ -98,6 +99,7 @@ class PowerLogParser:
         self.hero_names.clear()
         self.hero_identified = False
         self.hero_damage.clear()
+        self.player_triples = 0
         self.local_hero_entity = None
         self.placements.clear()
         self.result_emitted = False
@@ -296,6 +298,8 @@ class PowerLogParser:
                     )
             if tag == "DAMAGE":
                 self._handle_hero_damage(info, value, event_time, stripped, events)
+            if tag == "PLAYER_TRIPLES":
+                self._handle_triple(info, value, event_time, stripped, events)
             if tag == "TURN" and "GameEntity" in entity:
                 try:
                     turn = int(value)
@@ -365,7 +369,16 @@ class PowerLogParser:
                 if player_id > 0:
                     self.players[info.entity_id] = player_id
             elif tag == "PLAYSTATE" and value in _TERMINAL_PLAYSTATE:
-                if not self.ended:
+                local_ids = {
+                    entity_id
+                    for entity_id in (self.local_hero_entity, self.local_player_entity)
+                    if entity_id is not None
+                }
+                # The log contains terminal PLAYSTATE tags for every minion and
+                # opponent. Only the local hero/player decides the match result.
+                if local_ids and (info is None or info.entity_id not in local_ids):
+                    pass
+                elif not self.ended:
                     rank = self._final_rank()
                     if rank is None and value == "WON":
                         rank = 1
@@ -389,12 +402,19 @@ class PowerLogParser:
                 rank = self._final_rank()
                 if rank is not None:
                     self._emit_result(rank, event_time, stripped, events)
+                # Battlegrounds has no draw. A first-place finish is the only
+                # win; every other placement is a loss.
+                result = None
+                if rank is not None:
+                    result = "WON" if rank == 1 else "LOST"
                 self.ended = True
                 self.active = False
                 events.append(
                     ParsedEvent(
                         GameEventType.GAME_ENDED,
                         {
+                            "result": result,
+                            "rank": rank,
                             "event_time": event_time.isoformat(),
                             "ended_by": "STATE_COMPLETE",
                         },
@@ -546,6 +566,42 @@ class PowerLogParser:
                 {
                     "damage": damage,
                     "delta": damage if previous is None else damage - previous,
+                    "hero_card_id": info.card_id or self.cards.get(info.entity_id),
+                    "hero_name": info.name or self.names.get(info.entity_id),
+                    "turn": self.turn,
+                    "event_time": event_time.isoformat(),
+                },
+                0.8,
+                raw_line=raw_line,
+            )
+        )
+
+    def _handle_triple(
+        self,
+        info: EntityInfo | None,
+        value: str,
+        event_time: datetime,
+        raw_line: str,
+        events: list[ParsedEvent],
+    ) -> None:
+        if info is None or self.local_hero_entity is None:
+            return
+        if info.entity_id != self.local_hero_entity:
+            return
+        try:
+            total = int(value)
+        except ValueError:
+            return
+        if total <= self.player_triples:
+            return
+        previous = self.player_triples
+        self.player_triples = total
+        events.append(
+            ParsedEvent(
+                GameEventType.TRIPLE_CREATED,
+                {
+                    "count": total,
+                    "delta": total - previous,
                     "hero_card_id": info.card_id or self.cards.get(info.entity_id),
                     "hero_name": info.name or self.names.get(info.entity_id),
                     "turn": self.turn,

@@ -16,7 +16,7 @@ the game timeline to the recording. Everything stays on your machine.
   hero, recording status and an event timeline.
 - **Recordings** — playable inline, linked to the session that produced them;
   metadata (duration, size, codec, resolution, fps) is probed with ffprobe.
-- **Match analysis** — verified purchases, sells, rerolls, hero damage, combat
+- **Match analysis** — verified purchases, sells, rerolls, triples, hero damage, combat
   and placement events on a recording-time timeline; explainable highlight
   scoring and candidate segments that can be edited, accepted or rejected.
   First-place games are analyzed automatically; every session has a manual

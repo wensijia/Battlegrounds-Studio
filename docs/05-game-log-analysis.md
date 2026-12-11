@@ -78,7 +78,7 @@ Verbose=true
 
 ## 解析器契约
 
-`PowerLogParser.version = "power-log/1.2"`。每个 `ParsedEvent` 携带事件类型、载荷、
+`PowerLogParser.version = "power-log/1.3"`。每个 `ParsedEvent` 携带事件类型、载荷、
 置信度，以及可选的原始行。只解释稳定的标记：
 
 | 触发条件 | 事件 | 置信度 |
@@ -86,14 +86,15 @@ Verbose=true
 | `CREATE_GAME` | `GAME_STARTED` | 0.90 |
 | `TAG_CHANGE Entity=GameEntity tag=TURN` | `TURN_CHANGED` | 0.70 |
 | `tag=STEP` | `GAME_PHASE_CHANGED` | 0.60 |
-| `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
-| `tag=STATE value=COMPLETE` | `GAME_ENDED` | 0.80 |
+| 本地英雄 `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
+| `tag=STATE value=COMPLETE` | `GAME_ENDED`（按排名推导胜负） | 0.80 |
 | `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
 | `STEP` 从战斗转出到 `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragBuy`，目标为 `HAND` | `MINION_PURCHASED` | 0.80 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragSell`，目标为 `SETASIDE` | `MINION_SOLD` | 0.80 |
 | `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
 | `TAG_CHANGE` 本地英雄 `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
+| `TAG_CHANGE` 本地英雄 `tag=PLAYER_TRIPLES` 增加 | `TRIPLE_CREATED` | 0.80 |
 | `PLAYER_LEADERBOARD_PLACE` 确认为本地玩家 | `PLAYER_RESULT` | 0.80 |
 | `PLAYSTATE=WON` 且无排名信息 | `PLAYER_RESULT` 排名 1 | 0.85 |
 | `FULL_ENTITY` + `HERO_ENTITY`（真实的酒馆战棋英雄） | `HERO_IDENTIFIED` | 0.70 |
@@ -114,8 +115,12 @@ Verbose=true
 - `CREATE_GAME` 之前的行会被忽略。
 - `GAME_ENDED` 之后，后续行会被忽略，直到出现新的 `CREATE_GAME`。
 - 重复的回合/阶段会被抑制；`GAME_ENDED` 最多发出一次。
-- 只信任终止性的 `PLAYSTATE` 值（`WON`、`LOST`、`TIED`）；中间游戏状态不会被解释为
-  结果。
+- 只信任本地英雄/玩家实体上的终止性 `PLAYSTATE` 值（`WON`、`LOST`、`TIED`）；对手和
+  随从的 `PLAYSTATE` 不会决定对局结果。
+- 三连以本地英雄的 `PLAYER_TRIPLES` 计数增加为准；已在 12 月 11 日的 17 局真实日志中
+  验证，16 局共识别 41 次三连。
+- 如果日志只给出 `STATE=COMPLETE`，则用最终排名推导结果：第 1 名为 `WON`，其余为
+  `LOST`；酒馆战棋没有平局。
 - 不会臆造英雄、排名或 MMR。如果日志未识别出英雄，UI 会显示 "Not identified"（未识别）。
 
 时间戳从日志前缀（`D 11:17:33.123`）按本地时间解析，并转换为 UTC。如果得到的时间比
@@ -140,9 +145,11 @@ Verbose=true
 
 ## 已知限制
 
-- 解析器理解生命周期标记、酒馆购买/出售/刷新、本地英雄受伤和最终排名，但不会重建
-  完整棋盘状态、随从属性、战斗胜负、奖励或 MMR；这些需要更丰富的协议实现，并针对
-  大量游戏版本进行验证。
+- 解析器理解生命周期标记、酒馆购买/出售/刷新、三连、本地英雄受伤和最终排名，但不会
+  重建完整棋盘状态、随从属性、**每一场战斗的胜负**、奖励选择或 MMR。战斗起止时间是可
+  验证的；逐场战斗结果仍需要更丰富的协议样本，不能从伤害或 `PLAYSTATE` 随意推断。
+- 奖励：日志中能看到 `BATTLEGROUND_QUEST_REWARD` 候选实体和 `BG*_Reward_*` 卡牌，但
+  没有可靠的“本地玩家选择了哪一项”标记；因此只统计已确认的事件，不声称奖励选择。
 - 炉石传说日志格式不是稳定的公共 API；匹配模式可能在不同版本间变化。版本字符串的
   存在是为了让未来的解析器可以共存。
 - 在长时间对局中，`Power.log` 可能很大（数十 MB）。尾部读取器是增量的，但完整重放

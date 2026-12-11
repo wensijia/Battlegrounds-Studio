@@ -86,6 +86,125 @@ def test_parser_identifies_battlegrounds_hero_from_entity() -> None:
     assert events[0].payload["hero_name"] == "提克特斯"
 
 
+def test_parser_emits_player_triples_for_local_hero() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintGame() - "
+        "PlayerID=7, PlayerName=Alice#1234"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "Player EntityID=20 PlayerID=7 "
+        "GameAccountId=[hi=144115211015832391 lo=61456181]"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Creating ID=104 CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Updating [entityName=挂机的阿凯 id=104 zone=HAND zonePos=1 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] "
+        "CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    parser.feed(
+        "D 11:46:33.7307877 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=Alice#1234 tag=HERO_ENTITY value=104"
+    )
+
+    first = parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=挂机的阿凯 id=104 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] tag=PLAYER_TRIPLES value=1"
+    )
+    assert [event.event_type for event in first] == [GameEventType.TRIPLE_CREATED]
+    assert first[0].payload["count"] == 1
+    assert first[0].payload["hero_name"] == "挂机的阿凯"
+
+    duplicate = parser.feed(
+        "D 11:47:01.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=挂机的阿凯 id=104 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] tag=PLAYER_TRIPLES value=1"
+    )
+    assert duplicate == []
+
+    opponent = parser.feed(
+        "D 11:47:02.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=对手 id=999 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_10 player=2] tag=PLAYER_TRIPLES value=3"
+    )
+    assert opponent == []
+
+
+def test_terminal_playstate_ignores_opponents_and_minions() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintGame() - "
+        "PlayerID=7, PlayerName=Alice#1234"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "Player EntityID=20 PlayerID=7 "
+        "GameAccountId=[hi=144115211015832391 lo=61456181]"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Creating ID=104 CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Updating [entityName=挂机的阿凯 id=104 zone=HAND zonePos=1 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] "
+        "CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    parser.feed(
+        "D 11:46:33.7307877 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=Alice#1234 tag=HERO_ENTITY value=104"
+    )
+
+    opponent = parser.feed(
+        "D 11:46:40.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=对手 id=999 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_10 player=2] tag=PLAYSTATE value=LOST"
+    )
+    assert opponent == []
+
+    local = parser.feed(
+        "D 11:46:41.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=挂机的阿凯 id=104 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] tag=PLAYSTATE value=WON"
+    )
+    assert [event.event_type for event in local] == [
+        GameEventType.PLAYER_RESULT,
+        GameEventType.GAME_ENDED,
+    ]
+    assert local[0].payload["rank"] == 1
+    assert local[1].payload["result"] == "WON"
+
+
+def test_state_complete_reports_win_for_first_place() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.local_hero_entity = 104
+    parser.local_player_entity = 20
+    parser.local_player_id = 7
+    parser.feed(
+        "TAG_CHANGE Entity=[entityName=挂机的阿凯 id=104 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] "
+        "tag=PLAYER_LEADERBOARD_PLACE value=1"
+    )
+    events = parser.feed("TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE")
+    assert [event.event_type for event in events] == [
+        GameEventType.PLAYER_RESULT,
+        GameEventType.GAME_ENDED,
+    ]
+    assert events[0].payload["rank"] == 1
+    assert events[1].payload["result"] == "WON"
+    assert events[1].payload["rank"] == 1
+
+
 def test_parser_emits_purchase_and_sell_from_play_blocks() -> None:
     parser = PowerLogParser()
     parser.feed("CREATE_GAME")
