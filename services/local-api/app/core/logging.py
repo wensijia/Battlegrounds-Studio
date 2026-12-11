@@ -35,7 +35,7 @@ def redact_secrets(
 
 
 def configure_logging(settings: Settings) -> None:
-    """Configure stdlib logging and structlog with one shared JSON/console format."""
+    """Configure stdlib logging and structlog: console renderer plus JSON file."""
     level = getattr(logging, settings.log_level.upper(), logging.INFO)
     settings.logs_dir.mkdir(parents=True, exist_ok=True)
 
@@ -46,17 +46,26 @@ def configure_logging(settings: Settings) -> None:
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         redact_secrets,
     ]
-    renderer: Any
+    console_renderer: Any
     if settings.log_json:
-        renderer = structlog.processors.JSONRenderer()
+        console_renderer = structlog.processors.JSONRenderer()
     else:
-        renderer = structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
+        console_renderer = structlog.dev.ConsoleRenderer(colors=sys.stdout.isatty())
 
-    formatter = structlog.stdlib.ProcessorFormatter(
+    console_formatter = structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=pre_chain,
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
-            renderer,
+            console_renderer,
+        ],
+    )
+    # The file sink always uses JSON so the logs page can filter structured
+    # entries; the console keeps the human-friendly renderer.
+    file_formatter = structlog.stdlib.ProcessorFormatter(
+        foreign_pre_chain=pre_chain,
+        processors=[
+            structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            structlog.processors.JSONRenderer(),
         ],
     )
 
@@ -65,7 +74,7 @@ def configure_logging(settings: Settings) -> None:
     root.setLevel(level)
 
     stream_handler = logging.StreamHandler(sys.stdout)
-    stream_handler.setFormatter(formatter)
+    stream_handler.setFormatter(console_formatter)
     root.addHandler(stream_handler)
 
     file_handler = logging.handlers.RotatingFileHandler(
@@ -74,7 +83,7 @@ def configure_logging(settings: Settings) -> None:
         backupCount=5,
         encoding="utf-8",
     )
-    file_handler.setFormatter(formatter)
+    file_handler.setFormatter(file_formatter)
     root.addHandler(file_handler)
 
     for noisy in ("uvicorn.access", "sqlalchemy.engine", "websockets.client"):

@@ -155,3 +155,35 @@ def test_directories_are_reported(client: TestClient) -> None:
         "profiles",
         "secrets",
     }.issubset(keys)
+
+
+def test_delete_session_hides_it_without_touching_files(client: TestClient) -> None:
+    container = client.app.state.container
+    profile = client.get("/api/v1/profiles").json()["active_profile_id"]
+    with container.session_factory() as session:
+        row = GameSession(profile_id=profile, started_at=utcnow())
+        session.add(row)
+        session.commit()
+        session_id = row.id
+
+    deleted = client.delete(f"/api/v1/sessions/{session_id}")
+    assert deleted.status_code == 200
+    assert client.get(f"/api/v1/sessions/{session_id}").status_code == 404
+    assert client.get("/api/v1/sessions").headers["X-Total-Count"] == "0"
+    assert client.delete(f"/api/v1/sessions/{session_id}").status_code == 404
+
+
+def test_logs_endpoint_parses_and_filters(client: TestClient) -> None:
+    settings = client.app.state.container.settings
+    settings.logs_dir.mkdir(parents=True, exist_ok=True)
+    (settings.logs_dir / "app.log").write_text(
+        '{"timestamp":"2026-12-11T03:00:00Z","level":"info","event":"agent_started","logger":"app.agent"}\n'
+        '{"timestamp":"2026-12-11T03:00:01Z","level":"error","event":"obs_failed","logger":"app.obs","detail":"boom"}\n',
+        encoding="utf-8",
+    )
+    response = client.get("/api/v1/logs", params={"level": "ERROR", "q": "boom"})
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["total"] == 1
+    assert payload["entries"][0]["event"] == "obs_failed"
+    assert payload["entries"][0]["level"] == "error"

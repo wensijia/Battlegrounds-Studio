@@ -91,6 +91,7 @@ disconnected, Power.log missing.
 | GET | `/sessions?limit=25&offset=0&status=` | array; total in `X-Total-Count`; scoped to active profile |
 | GET | `/sessions/{id}` | adds `recording`, `event_counts`, `highlights` |
 | GET | `/sessions/{id}/events` | ordered `GameEventOut[]` |
+| DELETE | `/sessions/{id}` | soft-deletes the session record; raw recording files stay on disk |
 
 Sessions from another profile return 404, never another profile's data.
 
@@ -109,6 +110,12 @@ Sessions from another profile return 404, never another profile's data.
 
 Analysis never mutates the raw recording. Events are scoped through the session's
 profile; cross-profile IDs return 404.
+
+## Diagnostics
+
+| Method | Path | Notes |
+| --- | --- | --- |
+| GET | `/logs?limit=300&level=ERROR&q=` | tail of the JSON `app.log`; newest first; `level` is `INFO`, `WARNING`, or `ERROR` |
 
 ## Recordings
 

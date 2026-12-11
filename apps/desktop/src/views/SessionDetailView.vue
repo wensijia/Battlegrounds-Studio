@@ -25,10 +25,13 @@ const events = ref<GameEvent[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const expanded = ref<string | null>(null)
+const deleting = ref(false)
 
 const sessionId = computed(() => String(route.params.id ?? ''))
 const videoSrc = computed(() =>
-  detail.value?.recording?.status === 'COMPLETED' && !detail.value.recording.error_message
+  detail.value?.recording?.status === 'COMPLETED' &&
+  detail.value.recording.file_exists &&
+  !detail.value.recording.error_message
     ? recordingApi.fileUrl(detail.value.recording.id)
     : null,
 )
@@ -61,6 +64,19 @@ function toggleEvent(id: string): void {
   expanded.value = expanded.value === id ? null : id
 }
 
+async function removeSession(): Promise<void> {
+  if (!window.confirm(t('sessions.deleteConfirm'))) return
+  deleting.value = true
+  try {
+    await sessionApi.remove(sessionId.value)
+    await router.push('/sessions')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('sessions.deleteFailed')
+  } finally {
+    deleting.value = false
+  }
+}
+
 onMounted(() => {
   void load()
 })
@@ -85,6 +101,9 @@ onMounted(() => {
       </button>
       <button class="btn" type="button" :disabled="loading" @click="load">
         {{ t('common.refresh') }}
+      </button>
+      <button class="btn btn-danger" type="button" :disabled="deleting" @click="removeSession">
+        {{ t('common.delete') }}
       </button>
     </template>
   </PageHeader>
@@ -183,9 +202,11 @@ onMounted(() => {
           />
           <div v-else class="notice notice-warn mt-4">
             {{
-              t('detail.notFinalized', {
-                status: labels.recordingStatus(detail.recording.status),
-              })
+              detail.recording.status === 'COMPLETED' && !detail.recording.file_exists
+                ? t('detail.fileMissing')
+                : t('detail.notFinalized', {
+                    status: labels.recordingStatus(detail.recording.status),
+                  })
             }}
           </div>
           <div class="detail-grid mt-4">

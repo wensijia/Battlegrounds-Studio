@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased] — Phase 3 match analysis
+## [0.2.0] - 2026-12-11
 
 ### Added
 
@@ -23,15 +23,29 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   completed recording; manual re-analysis remains available for every session.
 - Vue analysis view (`#/sessions/:id/analysis`) with timeline, key events,
   score, candidate segments, editable ranges and accept/reject.
+- Diagnostics log page (`#/logs`) backed by `GET /api/v1/logs`; the rolling
+  `app.log` is now JSON so entries can be filtered by level and keyword.
+- Soft-delete for bad session records (`DELETE /api/v1/sessions/{id}`) with
+  delete controls in the session list and detail views. Raw recordings are
+  never removed from disk.
 - Tests for parser purchase/sell/combat/placement, scoring, analysis API,
-  idempotency/force, and automatic first-place analysis. Backend suite is 40
-  tests; frontend suite is 6.
+  idempotency/force, automatic first-place analysis, session deletion and log
+  filtering. Backend suite is 44 tests; frontend suite is 6.
 
 ### Changed
 
 - `game_session` now records `log_path` and `log_start_offset` for new sessions
   so the source log of a session can be audited.
 - Session detail links to the analysis view.
+- Version bumped to `0.2.0`; major feature modules now bump the minor version.
+
+### Fixed
+
+- A freshly created `Power.log` is no longer attached at EOF after the match
+  has started; the agent starts new small logs at offset 0 and rewinds when it
+  detects a live `CREATE_GAME`, so OBS recording is not skipped.
+- Application logging now starts after migrations, so the rolling log is no
+  longer silently discarded by Alembic's logging configuration.
 
 ## [0.1.0] - 2026-12-10
 

@@ -115,3 +115,11 @@ The database and raw recordings are user data. To back up, stop the app and copy
 `data\` (or the configured data root). To reset a development environment, delete
 `data\battlegrounds.db` and the `data\recordings` folder; never delete a user's
 data root automatically.
+
+
+## Session deletion
+
+`game_session.deleted_at` is a soft-delete marker. Deleting a match from the UI
+sets this timestamp and excludes the session (and its recordings, events and
+segments) from all profile-scoped lists and statistics. Raw video files are
+never deleted by the application.

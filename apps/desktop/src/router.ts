@@ -40,6 +40,12 @@ export const router = createRouter({
       meta: { title: 'Profiles' },
     },
     {
+      path: '/logs',
+      name: 'logs',
+      component: () => import('./views/LogsView.vue'),
+      meta: { title: 'Logs' },
+    },
+    {
       path: '/settings',
       name: 'settings',
       component: () => import('./views/SettingsView.vue'),

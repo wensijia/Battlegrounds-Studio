@@ -50,10 +50,12 @@ class GameSession(Base, TimestampMixin):
     confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     stop_reason: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
+    deleted_at: Mapped[datetime | None] = mapped_column()
 
     __table_args__ = (
         Index("ix_game_session_profile_started", "profile_id", "started_at"),
         Index("ix_game_session_active", "profile_id", "ended_at"),
+        Index("ix_game_session_deleted", "profile_id", "deleted_at"),
     )
 
 

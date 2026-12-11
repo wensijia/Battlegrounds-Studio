@@ -8,6 +8,7 @@ from app.api import (
     config,
     dashboard,
     health,
+    logs,
     profiles,
     recordings,
     sessions,
@@ -25,4 +26,5 @@ api_router.include_router(sessions.router)
 api_router.include_router(recordings.router)
 api_router.include_router(analysis.router)
 api_router.include_router(agent.router)
+api_router.include_router(logs.router)
 api_router.include_router(ws.router)

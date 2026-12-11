@@ -61,7 +61,11 @@ class AnalysisService:
     ) -> AnalysisRun:
         with self._session_factory() as db:
             game = db.get(GameSession, session_id)
-            if game is None or (profile_id is not None and game.profile_id != profile_id):
+            if (
+                game is None
+                or game.deleted_at is not None
+                or (profile_id is not None and game.profile_id != profile_id)
+            ):
                 raise NotFoundError(
                     "Game session not found", details={"session_id": session_id}
                 )
@@ -239,7 +243,7 @@ class AnalysisService:
             if event is None:
                 raise NotFoundError("Event not found", details={"event_id": event_id})
             game = db.get(GameSession, event.session_id)
-            if game is None or game.profile_id != profile_id:
+            if game is None or game.profile_id != profile_id or game.deleted_at is not None:
                 raise NotFoundError("Event not found", details={"event_id": event_id})
             return event
 

@@ -53,7 +53,21 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         container = build_container(app_settings)
         configure_logging(app_settings)
         _app.state.container = container
-        container.events.bind_loop(asyncio.get_running_loop())
+        loop = asyncio.get_running_loop()
+        previous_handler = loop.get_exception_handler()
+
+        def _quiet_reset(loop_: asyncio.AbstractEventLoop, context: dict[str, object]) -> None:
+            # Windows Proactor emits benign ConnectionResetError noise when a
+            # browser or the dev runner drops a WebSocket during shutdown.
+            if isinstance(context.get("exception"), ConnectionResetError):
+                return
+            if previous_handler is not None:
+                previous_handler(loop_, context)
+            else:
+                loop_.default_exception_handler(context)
+
+        loop.set_exception_handler(_quiet_reset)
+        container.events.bind_loop(loop)
         logger.info(
             "local_api_ready",
             host=app_settings.host,

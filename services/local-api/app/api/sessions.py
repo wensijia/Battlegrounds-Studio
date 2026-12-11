@@ -5,7 +5,13 @@ from sqlalchemy import select
 
 from app.api.deps import ActiveProfileDep, ContainerDep
 from app.models.game import GameEvent
-from app.schemas.common import GameEventOut, RecordingOut, SessionDetail, SessionSummary
+from app.schemas.common import (
+    GameEventOut,
+    MessageResponse,
+    RecordingOut,
+    SessionDetail,
+    SessionSummary,
+)
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
 
@@ -38,6 +44,14 @@ def get_session(
         event_counts=container.sessions.event_counts(session_id),
         highlights=container.sessions.highlight_count(session_id),
     )
+
+
+@router.delete("/{session_id}", response_model=MessageResponse)
+def delete_session(
+    session_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> MessageResponse:
+    container.sessions.delete_session(profile.id, session_id)
+    return MessageResponse(message="Game session deleted")
 
 
 @router.get("/{session_id}/events", response_model=list[GameEventOut])

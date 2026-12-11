@@ -98,6 +98,9 @@ onMounted(() => {
       <RouterLink class="nav-link" to="/settings">
         <span class="nav-icon">⚙</span><span>{{ t('nav.settings') }}</span>
       </RouterLink>
+      <RouterLink class="nav-link" to="/logs">
+        <span class="nav-icon">≡</span><span>{{ t('nav.logs') }}</span>
+      </RouterLink>
 
       <div class="sidebar-footer">
         <div>{{ t('app.version') }}</div>

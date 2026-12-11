@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class MessageResponse(BaseModel):
@@ -98,6 +99,13 @@ class RecordingOut(BaseModel):
     started_at: datetime | None = None
     ended_at: datetime | None = None
     error_message: str | None = None
+    file_exists: bool = True
+
+    @model_validator(mode="after")
+    def _check_file(self) -> RecordingOut:
+        target = self.output_path or self.source_path
+        self.file_exists = bool(target and Path(target).is_file())
+        return self
 
 
 class SessionDetail(SessionSummary):

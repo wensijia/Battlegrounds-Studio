@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.1.0 · 仅本地',
+    version: 'v0.2.0 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',
@@ -17,6 +17,7 @@ export default {
     setup: '配置',
     profiles: '档案',
     settings: '设置',
+    logs: '日志',
   },
   connection: {
     live: '实时',
@@ -212,6 +213,28 @@ export default {
     noSessions: '暂无对局',
     loadFailed: '无法加载对局。',
     noProfile: '请先创建并启用档案。',
+    deleteConfirm: '删除该对局记录？原始录像文件会保留在磁盘上，但该对局会从历史中隐藏。',
+    deleted: '对局记录已删除。',
+    deleteFailed: '无法删除对局记录。',
+  },
+  logs: {
+    eyebrow: '诊断',
+    title: '日志',
+    subtitle: '本地 API 的主要节点日志，用于排查采集、OBS 与解析问题。',
+    allLevels: '全部级别',
+    searchPlaceholder: '搜索事件或关键字',
+    autoRefresh: '自动刷新',
+    file: '日志文件',
+    showing: '显示 {count} / {total} 条',
+    truncated: '仅显示最近 2 MB 日志',
+    empty: '没有匹配的日志',
+    emptyHint: '运行采集或游戏后，主要节点事件会记录在这里。',
+    loadFailed: '无法读取日志。',
+    time: '时间',
+    level: '级别',
+    event: '事件',
+    logger: '模块',
+    detail: '详情',
   },
   detail: {
     eyebrow: '对局详情',
@@ -232,6 +255,7 @@ export default {
     fps: '帧率',
     eventsCount: '事件',
     openAnalysis: '打开分析',
+    fileMissing: '录像文件不在磁盘上，可能已被移动或删除。数据库记录仍保留。',
   },
   analysisView: {
     eyebrow: '对局分析',
@@ -279,6 +303,7 @@ export default {
     shownOf: '{shown} / {total} 个录像',
     servedBy: '文件由本地 API 从数据根目录提供。',
     notReady: '文件尚未就绪。',
+    fileMissing: '录像文件缺失',
     loadFailed: '无法加载录像。',
   },
   profiles: {

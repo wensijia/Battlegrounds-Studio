@@ -135,6 +135,7 @@ export interface Recording {
   fps: number | null
   status: string
   source: string
+  file_exists: boolean
   started_at: string | null
   ended_at: string | null
   error_message: string | null
@@ -285,4 +286,21 @@ export interface ApiErrorBody {
     details?: Record<string, unknown> | null
   }
   request_id?: string | null
+}
+
+
+export interface LogEntry {
+  time: string | null
+  level: string
+  event: string
+  logger: string
+  detail: string
+  raw: string
+}
+
+export interface LogsPayload {
+  path: string
+  entries: LogEntry[]
+  total: number
+  truncated: boolean
 }

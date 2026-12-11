@@ -17,7 +17,7 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-Latest local results: **40 backend tests passed**, **6 frontend tests passed**,
+Latest local results: **44 backend tests passed**, **6 frontend tests passed**,
 ruff clean, mypy clean (62 source files), vue-tsc clean, ESLint clean, production
 build succeeds (68 modules).
 
@@ -35,6 +35,7 @@ build succeeds (68 modules).
 | `tests/test_scoring.py` | explainable segment scoring, merge, recording bounds, empty timeline |
 | `tests/test_analysis_api.py` | analyze → timeline/highlights, segment PATCH, idempotent run, forced re-analysis |
 | `tests/test_auto_analysis.py` | rank-1 completed session triggers `AUTO_FIRST_PLACE` analysis automatically |
+| `tests/test_api.py` (delete/logs) | soft-deleted sessions disappear from lists and 404 by id; `/logs` parses JSON entries and filters by level/keyword |
 
 Tests use a temporary data root, a disabled agent, and mock OBS. They never touch
 the developer's real database.

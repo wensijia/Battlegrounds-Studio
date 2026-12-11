@@ -87,6 +87,16 @@ scripts/               Windows development and diagnostics scripts
 data/                  Runtime data (git-ignored)
 ```
 
+## Versioning
+
+- Bump the minor version for every user-visible feature module (for example
+  analysis, diagnostics, publishing) and the patch version for fixes.
+- Keep these in sync: root `package.json`, `apps/desktop/package.json`,
+  `apps/desktop/src-tauri/tauri.conf.json`, `apps/desktop/src-tauri/Cargo.toml`,
+  `services/local-api/pyproject.toml`, `services/local-api/app/__init__.py`,
+  `services/local-api/app/core/config.py`, and the UI footer version strings.
+- Add a `CHANGELOG.md` section for the new version before committing.
+
 ## Commands
 
 ```powershell

@@ -25,6 +25,11 @@ the game timeline to the recording. Everything stays on your machine.
 - **Desktop UI** — Vue 3 + TypeScript + Pinia dark interface with live WebSocket
   updates, plus a Tauri 2 shell scaffold. Ships in Chinese by default with a
   Chinese/English switcher in the top bar.
+- **Diagnostics** — an in-app logs page shows structured application checkpoints
+  with level/keyword filters and auto-refresh, so capture issues can be traced
+  without opening files.
+- **Clean-up** — bad session records can be deleted from the session list or
+  detail page. Raw recordings stay on disk; only the database record is hidden.
 - **Mock mode** — explicit `BGS_OBS__MODE=mock` produces real, playable test
   videos for development without OBS.
 
@@ -39,9 +44,9 @@ Bilibili) is supported.**
 | --- | --- |
 | ![Session detail](docs/images/session-detail.png) | ![Settings](docs/images/settings.png) |
 
-| Match analysis |
-| --- |
-| ![Match analysis](docs/images/session-analysis.png) |
+| Match analysis | Diagnostics |
+| --- | --- |
+| ![Match analysis](docs/images/session-analysis.png) | ![Diagnostics](docs/images/logs.png) |
 
 ## Quick start (Windows 11)
 

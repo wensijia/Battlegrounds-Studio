@@ -108,7 +108,7 @@ onMounted(() => {
     <div class="recording-grid">
       <article v-for="recording in recordings" :key="recording.id" class="card recording-card">
         <video
-          v-if="recording.status === 'COMPLETED'"
+          v-if="recording.status === 'COMPLETED' && recording.file_exists"
           :src="recordingApi.fileUrl(recording.id)"
           controls
           preload="metadata"
@@ -116,7 +116,7 @@ onMounted(() => {
         <div v-else class="empty" style="border: none; border-radius: 0; padding: 26px">
           <div class="empty-icon">◌</div>
           <strong>{{ labels.recordingStatus(recording.status) }}</strong>
-          <span class="faint">{{ recording.error_message ?? t('recordings.notReady') }}</span>
+          <span class="faint">{{ recording.error_message ?? (recording.file_exists ? t('recordings.notReady') : t('recordings.fileMissing')) }}</span>
         </div>
 
         <div class="recording-card-body">

@@ -12,6 +12,7 @@ import type {
   Highlight,
   LogDirDiscovery,
   LogDirValidation,
+  LogsPayload,
   ObsPasswordResult,
   ObsTestResult,
   Profile,
@@ -44,6 +45,16 @@ export const profileApi = {
     request<{ message: string }>(`/profiles/${id}`, { method: 'DELETE' }),
 }
 
+export const logsApi = {
+  list: (params: { limit?: number; level?: string; q?: string } = {}) => {
+    const query = new URLSearchParams()
+    query.set('limit', String(params.limit ?? 300))
+    if (params.level) query.set('level', params.level)
+    if (params.q) query.set('q', params.q)
+    return request<LogsPayload>(`/logs?${query.toString()}`)
+  },
+}
+
 export const dashboardApi = {
   get: () => request<Dashboard>('/dashboard'),
 }
@@ -57,6 +68,7 @@ export const sessionApi = {
     return requestWithTotal<SessionSummary[]>(`/sessions?${query.toString()}`)
   },
   get: (id: string) => request<SessionDetail>(`/sessions/${id}`),
+  remove: (id: string) => request<{ message: string }>(`/sessions/${id}`, { method: 'DELETE' }),
   events: (id: string) => request<GameEvent[]>(`/sessions/${id}/events`),
 }
 

@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: 'Local capture suite',
-    version: 'v0.1.0 · local only',
+    version: 'v0.2.0 · local only',
     disclaimer: 'No game memory is read. Power.log and OBS are passive sources.',
     apiError: 'Local API error:',
     dismiss: 'Dismiss',
@@ -17,6 +17,7 @@ export default {
     setup: 'Setup',
     profiles: 'Profiles',
     settings: 'Settings',
+    logs: 'Logs',
   },
   connection: {
     live: 'Live',
@@ -214,6 +215,28 @@ export default {
     noSessions: 'No sessions',
     loadFailed: 'Sessions could not be loaded.',
     noProfile: 'Create and activate a profile first.',
+    deleteConfirm: 'Delete this match record? The raw recording stays on disk, but the match is hidden from history.',
+    deleted: 'Match record deleted.',
+    deleteFailed: 'Could not delete the match record.',
+  },
+  logs: {
+    eyebrow: 'Diagnostics',
+    title: 'Logs',
+    subtitle: 'Main application checkpoints for debugging capture, OBS and analysis.',
+    allLevels: 'All levels',
+    searchPlaceholder: 'Search events or keywords',
+    autoRefresh: 'Auto refresh',
+    file: 'Log file',
+    showing: 'Showing {count} / {total}',
+    truncated: 'Only the most recent 2 MB is shown',
+    empty: 'No matching log entries',
+    emptyHint: 'Capture checkpoints will appear here once the agent or a game runs.',
+    loadFailed: 'Could not read the log file.',
+    time: 'Time',
+    level: 'Level',
+    event: 'Event',
+    logger: 'Module',
+    detail: 'Detail',
   },
   detail: {
     eyebrow: 'Session detail',
@@ -236,6 +259,7 @@ export default {
     fps: 'FPS',
     eventsCount: 'Events',
     openAnalysis: 'Open analysis',
+    fileMissing: 'The recording file is not on disk; it may have been moved or deleted. The database record is retained.',
   },
   analysisView: {
     eyebrow: 'Match analysis',
@@ -285,6 +309,7 @@ export default {
     shownOf: '{shown} of {total} recordings',
     servedBy: 'Files are served by the local API from the data root.',
     notReady: 'File is not ready yet.',
+    fileMissing: 'Recording file is missing',
     loadFailed: 'Recordings could not be loaded.',
   },
   profiles: {

@@ -20,6 +20,7 @@ const error = ref<string | null>(null)
 const filter = ref('')
 const pageSize = 25
 const page = ref(0)
+const deleting = ref<string | null>(null)
 
 const statusOptions = ['COMPLETED', 'RECORDING', 'FAILED', 'INTERRUPTED', 'UNAVAILABLE']
 
@@ -85,6 +86,21 @@ function openSession(session: SessionSummary): void {
   void router.push({ name: 'session-detail', params: { id: session.id } })
 }
 
+async function removeSession(session: SessionSummary): Promise<void> {
+  if (!window.confirm(t('sessions.deleteConfirm'))) return
+  deleting.value = session.id
+  error.value = null
+  try {
+    await sessionApi.remove(session.id)
+    if (sessions.value.length === 1 && page.value > 0) page.value -= 1
+    await load()
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('sessions.deleteFailed')
+  } finally {
+    deleting.value = null
+  }
+}
+
 onMounted(() => {
   void load()
 })
@@ -145,6 +161,7 @@ onMounted(() => {
             <th>{{ t('sessions.tableAnalysis') }}</th>
             <th>{{ t('sessions.tableStopReason') }}</th>
             <th class="num">{{ t('common.confidence') }}</th>
+            <th style="width: 84px"></th>
           </tr>
         </thead>
         <tbody>
@@ -172,6 +189,16 @@ onMounted(() => {
               {{ session.stop_reason ? labels.stopReason(session.stop_reason) : '—' }}
             </td>
             <td class="num">{{ formatPercent(session.confidence * 100) }}</td>
+            <td>
+              <button
+                class="btn btn-sm btn-danger"
+                type="button"
+                :disabled="deleting === session.id"
+                @click.stop="removeSession(session)"
+              >
+                {{ t('common.delete') }}
+              </button>
+            </td>
           </tr>
         </tbody>
       </table>

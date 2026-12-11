@@ -20,6 +20,7 @@ from app.models.base import utcnow
 from app.services.analysis_service import AnalysisService
 from app.services.config_service import ConfigService
 from app.services.dashboard_service import DashboardService
+from app.services.log_service import LogService
 from app.services.profile_service import ProfileService
 from app.services.session_service import SessionService
 from app.services.system_service import SystemService
@@ -53,6 +54,7 @@ class AppContainer:
     config: ConfigService
     sessions: SessionService
     analysis: AnalysisService
+    logs: LogService
     system: SystemService
     dashboard: DashboardService
     recorder: Recorder
@@ -76,6 +78,7 @@ def build_container(settings: Settings) -> AppContainer:
     config = ConfigService(session_factory, settings)
     sessions = SessionService(session_factory)
     analysis = AnalysisService(settings, layout, session_factory)
+    logs = LogService(settings)
     system = SystemService(settings, layout)
     recorder = Recorder(settings)
     agent = CaptureAgent(
@@ -104,6 +107,7 @@ def build_container(settings: Settings) -> AppContainer:
         config=config,
         sessions=sessions,
         analysis=analysis,
+        logs=logs,
         system=system,
         dashboard=dashboard,
         recorder=recorder,
