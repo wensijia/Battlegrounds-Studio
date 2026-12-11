@@ -13,6 +13,26 @@ param()
 $ErrorActionPreference = "Continue"
 $Root = Split-Path -Parent $PSScriptRoot
 $pidFile = Join-Path $Root "data\run\dev-processes.json"
+$apiBase = "http://127.0.0.1:8787/api/v1"
+
+# Ask the API to stop the capture agent gracefully first. A hard kill while
+# OBS is recording would leave OBS recording with no agent to stop it.
+try {
+    $status = Invoke-RestMethod -Uri "$apiBase/agent/status" -TimeoutSec 2
+    if ($status.running -or $status.active_session_id) {
+        Write-Host "Stopping capture agent and finalizing any active recording..."
+        Invoke-RestMethod -Method Post -Uri "$apiBase/agent/stop" -TimeoutSec 15 | Out-Null
+        for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Milliseconds 500
+            try {
+                $current = Invoke-RestMethod -Uri "$apiBase/agent/status" -TimeoutSec 2
+                if (-not $current.running) { break }
+            } catch { break }
+        }
+    }
+} catch {
+    # API may already be down; proceed with the process cleanup below.
+}
 
 function Stop-Tree([int]$ProcessId) {
     if ($ProcessId -le 0) { return }
