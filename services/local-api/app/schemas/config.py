@@ -14,7 +14,7 @@ class RuntimeConfig(BaseModel):
     capture_fallback_record: bool = True
     capture_fallback_seconds: float = Field(default=20.0, ge=0.0, le=600.0)
     capture_poll_seconds: float = Field(default=2.0, ge=0.5, le=60.0)
-    capture_stop_delay_seconds: float = Field(default=2.0, ge=0.0, le=60.0)
+    capture_post_game_delay_seconds: float = Field(default=12.0, ge=2.0, le=60.0)
     capture_log_dir: str | None = None
     privacy_keep_raw_lines: bool = False
     ui_theme: str = Field(default="dark", pattern="^(dark|light|system)$")
@@ -43,7 +43,7 @@ class ConfigUpdate(BaseModel):
     capture_fallback_record: bool | None = None
     capture_fallback_seconds: float | None = Field(default=None, ge=0.0, le=600.0)
     capture_poll_seconds: float | None = Field(default=None, ge=0.5, le=60.0)
-    capture_stop_delay_seconds: float | None = Field(default=None, ge=0.0, le=60.0)
+    capture_post_game_delay_seconds: float | None = Field(default=None, ge=2.0, le=60.0)
     capture_log_dir: str | None = None
     privacy_keep_raw_lines: bool | None = None
     ui_theme: str | None = Field(default=None, pattern="^(dark|light|system)$")

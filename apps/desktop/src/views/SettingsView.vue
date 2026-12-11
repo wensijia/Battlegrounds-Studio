@@ -40,7 +40,7 @@ const form = reactive<RuntimeConfig>({
   capture_fallback_record: true,
   capture_fallback_seconds: 20,
   capture_poll_seconds: 2,
-  capture_stop_delay_seconds: 2,
+  capture_post_game_delay_seconds: 12,
   capture_log_dir: null,
   privacy_keep_raw_lines: false,
   ui_theme: 'dark',
@@ -78,7 +78,7 @@ async function save(): Promise<void> {
       capture_fallback_record: form.capture_fallback_record,
       capture_fallback_seconds: Number(form.capture_fallback_seconds),
       capture_poll_seconds: Number(form.capture_poll_seconds),
-      capture_stop_delay_seconds: Number(form.capture_stop_delay_seconds),
+      capture_post_game_delay_seconds: Number(form.capture_post_game_delay_seconds),
       capture_log_dir: form.capture_log_dir?.trim() || null,
       privacy_keep_raw_lines: form.privacy_keep_raw_lines,
       ui_theme: form.ui_theme,
@@ -272,16 +272,17 @@ onMounted(() => {
               />
             </div>
             <div class="field">
-              <label for="stop-delay">{{ t('settings.stopDelay') }}</label>
+              <label for="post-game-delay">{{ t('settings.postGameDelay') }}</label>
               <input
-                id="stop-delay"
-                v-model.number="form.capture_stop_delay_seconds"
+                id="post-game-delay"
+                v-model.number="form.capture_post_game_delay_seconds"
                 class="input"
                 type="number"
-                min="0"
+                min="2"
                 max="60"
                 step="1"
               />
+              <p class="hint">{{ t('settings.postGameDelayHint') }}</p>
             </div>
             <div class="field">
               <label for="theme">{{ t('settings.theme') }}</label>

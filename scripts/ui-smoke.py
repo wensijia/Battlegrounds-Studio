@@ -92,7 +92,7 @@ def main() -> int:
 
         page.goto(f"{BASE}/#/logs", wait_until="networkidle")
         page.wait_for_timeout(900)
-        page.screenshot(path=OUT / "logs.png", full_page=True)
+        page.screenshot(path=OUT / "logs.png", full_page=False)
         print("logs h1:", page.locator("h1").first.inner_text())
         print("log rows:", page.locator(".table tbody tr").count())
 

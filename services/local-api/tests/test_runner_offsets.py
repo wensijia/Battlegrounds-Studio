@@ -156,3 +156,26 @@ def test_store_event_persists_evidence_and_raw_reference(
         assert row.raw_reference == f"{tmp_path / 'Power.log'}:42"
         assert row.source_line_no == 42
         assert row.raw_line == "raw reward line"
+
+
+def test_game_end_keeps_recording_for_result_screen(client: TestClient) -> None:
+    agent = client.app.state.container.agent
+    container = client.app.state.container
+    profile = container.profiles.active_profile()
+    assert profile is not None
+    with container.session_factory() as db:
+        game = GameSession(profile_id=profile.id, started_at=datetime.now(UTC))
+        db.add(game)
+        db.commit()
+        game_id = game.id
+    agent._active_session_id = game_id
+    agent._stop_due_monotonic = None
+    before = __import__("time").monotonic()
+    asyncio.run(
+        agent._handle_events(
+            [ParsedEvent(GameEventType.GAME_ENDED, {"result": "WON"}, 0.9, "")],
+            False,
+        )
+    )
+    assert agent._stop_due_monotonic is not None
+    assert agent._stop_due_monotonic - before >= 11.5

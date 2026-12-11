@@ -518,7 +518,7 @@ class CaptureAgent:
                 if self._active_session_id is not None and self._stop_due_monotonic is None:
                     values = self._config.values()
                     self._stop_due_monotonic = (
-                        time.monotonic() + max(0.0, values.capture_stop_delay_seconds)
+                        time.monotonic() + max(0.0, values.capture_post_game_delay_seconds)
                     )
                     self._stop_reason = "GAME_ENDED"
                     self._pending_result = str(event.payload.get("result") or "") or None

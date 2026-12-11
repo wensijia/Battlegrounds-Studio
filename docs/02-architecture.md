@@ -57,7 +57,7 @@ SQLite，然后才发布 WebSocket 通知。
    不会重放旧对局。
 5. `PowerLogParser.feed()` 产出带置信度评分的 `ParsedEvent`。
 6. `GAME_STARTED` 创建 `game_session`（来源 `LOG`）并启动录像器。`GAME_ENDED` 在
-   `capture_stop_delay_seconds` 之后安排停止。
+   `capture_post_game_delay_seconds`（默认 12 秒）之后安排停止，覆盖最终动画与排名结算。
 7. 停止时，ffprobe 元数据写入 `recording` 行；对局被标记为 `COMPLETED`，事件总线发布
    `session.ended`。
 8. 每个事件都会插入 `game_event`，尾部读取器的偏移量持久化到 `log_source_state`，

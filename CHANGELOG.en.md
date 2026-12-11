@@ -5,6 +5,16 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.1] - 2026-12-11
+
+### Fixed
+
+- Recording now continues for a configurable **12 seconds** after game end
+  (`capture_post_game_delay_seconds`) instead of 2 seconds, covering the final combat
+  animation, victory/defeat sequence and placement result.
+- The change applies to new games only; existing recordings cannot be extended.
+- The Settings field is now "Keep recording after game end (seconds)" with a hint.
+
 ## [0.6.0] - 2026-12-11
 
 ### Added
@@ -25,7 +35,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Tests
 
 - Added ten-source full-render acceptance, landscape/portrait, subtitles, retry and
-  raw-recording hash preservation tests; 68 backend tests pass.
+  raw-recording hash preservation tests; 69 backend tests pass.
 
 ## [0.5.0] - 2026-12-11
 
