@@ -37,6 +37,8 @@ def mark_timeline(timeline: list[TimelineEntry]) -> list[TimelineEntry]:
                 event_time=entry.event_time,
                 recording_ms=entry.recording_ms,
                 confidence=entry.confidence,
+                evidence_level=entry.evidence_level,
+                verification_status=entry.verification_status,
                 is_key=is_key_event(entry.event_type, entry.payload),
                 payload=entry.payload,
             )

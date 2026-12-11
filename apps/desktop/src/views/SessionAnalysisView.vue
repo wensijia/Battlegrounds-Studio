@@ -37,6 +37,22 @@ function clock(value: number | null): string {
   return `${minutes}:${String(seconds).padStart(2, '0')}`
 }
 
+function payloadNumber(event: GameEvent, key: string): number | null {
+  const value = event.payload?.[key]
+  return typeof value === 'number' ? value : null
+}
+
+function signed(value: number | null): string {
+  if (value === null) return '—'
+  return value > 0 ? `+${value}` : String(value)
+}
+
+function rewardCandidates(event: GameEvent): Array<{ card_id?: string; name?: string }> {
+  const raw = event.payload?.candidates
+  if (!Array.isArray(raw)) return []
+  return raw.filter((item): item is { card_id?: string; name?: string } => Boolean(item) && typeof item === 'object')
+}
+
 function editFor(id: string): { start: string; end: string } {
   const existing = edits[id]
   if (existing) return existing
@@ -331,6 +347,33 @@ onMounted(() => {
               >
                 {{ t('analysisView.snapshot') }}
               </span>
+              <span class="pill pill-neutral evidence-pill" :title="t('analysisView.evidence')">
+                {{ labels.evidence(event.evidence_level) }}
+              </span>
+              <span class="pill pill-neutral evidence-pill" :title="t('analysisView.verification')">
+                {{ labels.verification(event.verification_status) }}
+              </span>
+              <div v-if="event.event_type === 'REWARD_CANDIDATES_SHOWN'" class="event-detail">
+                <span class="faint">{{ t('analysisView.rewardCandidates') }}:</span>
+                <span
+                  v-for="(candidate, index) in rewardCandidates(event)"
+                  :key="index"
+                  class="candidate-chip"
+                >
+                  {{ candidate.name || candidate.card_id || '—' }}
+                </span>
+                <span class="faint">· {{ t('analysisView.selectionUnknown') }}</span>
+              </div>
+              <div v-else-if="event.event_type === 'COMBAT_DAMAGE_SUMMARY'" class="event-detail">
+                {{ t('analysisView.healthChange') }}
+                <strong>{{ signed(payloadNumber(event, 'local_hero_health_delta')) }}</strong>
+                · {{ t('analysisView.armorChange') }}
+                <strong>{{ signed(payloadNumber(event, 'local_hero_armor_delta')) }}</strong>
+                <span v-if="event.payload?.damage_data_complete !== true" class="faint">
+                  · {{ t('analysisView.damageIncomplete') }}
+                </span>
+                · <span class="faint">{{ t('analysisView.combatResultUnknown') }}</span>
+              </div>
               <small class="faint" style="display: block">
                 {{ formatTime(event.event_time) }} · {{ Math.round(event.confidence * 100) }}%
               </small>
@@ -352,7 +395,24 @@ onMounted(() => {
   box-shadow: 0 0 0 3px rgba(230, 168, 71, 0.18);
 }
 
-.snapshot-pill {
+.snapshot-pill,
+.evidence-pill {
   margin-left: 8px;
+}
+
+.event-detail {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.candidate-chip {
+  display: inline-block;
+  margin: 0 4px;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--text);
+  background: var(--surface-2);
 }
 </style>

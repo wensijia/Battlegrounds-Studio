@@ -102,7 +102,7 @@ Sessions from another profile return 404, never another profile's data.
 | Method | Path | Notes |
 | --- | --- | --- |
 | GET | `/sessions/{id}/analysis` | session, latest `analysis_run`, segments, summary |
-| GET | `/sessions/{id}/timeline` | events with `recording_time_ms`, `is_key` |
+| GET | `/sessions/{id}/timeline` | events with `recording_time_ms`, `is_key`, `evidence_level`, `verification_status`, `raw_reference` |
 | GET | `/sessions/{id}/highlights` | candidate segments for the session |
 | POST | `/sessions/{id}/analyze` | body `{force}`; manual trigger, idempotent unless forced |
 | GET | `/analysis/runs/{run_id}` | persisted run status, stats and error |

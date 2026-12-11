@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.4.0 · 仅本地',
+    version: 'v0.5.0 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',
@@ -112,6 +112,8 @@ export default {
     event: {
       GAME_DETECTED: '检测到游戏',
       GAME_STARTED: '对局开始',
+      REWARD_CANDIDATES_SHOWN: '奖励候选出现',
+      COMBAT_DAMAGE_SUMMARY: '战斗伤害统计',
       GAME_PHASE_CHANGED: '阶段变化',
       TURN_CHANGED: '回合变化',
       HERO_IDENTIFIED: '识别英雄',
@@ -126,6 +128,18 @@ export default {
       GAME_ENDED: '对局结束',
       LOG_ROTATED: '日志轮转',
       UNKNOWN_EVENT: '未知事件',
+    },
+    evidence: {
+      DIRECT: '直接证据',
+      OBSERVED: '观测数据',
+      INFERRED: '推断',
+      UNKNOWN: '未知',
+    },
+    verification: {
+      VERIFIED: '已验证',
+      PARTIAL: '部分证据',
+      UNVERIFIED: '未验证',
+      UNKNOWN: '未知',
     },
     analysisTrigger: {
       MANUAL: '手动',
@@ -296,6 +310,14 @@ export default {
     keyEvent: '关键',
     snapshot: '重连快照',
     snapshotHelp: '重连后的全量状态快照，时钟会聚集，不计入高光评分。',
+    rewardCandidates: '奖励候选',
+    selectionUnknown: '最终选择：未知',
+    healthChange: '生命值变化',
+    armorChange: '护甲变化',
+    combatResultUnknown: '战斗结果：暂无法确认',
+    damageIncomplete: '采样不完整',
+    evidence: '证据等级',
+    verification: '验证状态',
     turn: '第 {turn} 回合',
     eventCount: '{count} 个事件',
   },

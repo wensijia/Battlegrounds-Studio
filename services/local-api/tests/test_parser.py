@@ -416,3 +416,199 @@ def test_parser_marks_reconnect_snapshot_until_next_action() -> None:
     )
     assert live
     assert not any(event.payload.get("snapshot") for event in live)
+
+
+def _local_player(parser: PowerLogParser) -> None:
+    parser.feed("D 12:00:00.0000000 GameState.DebugPrintPower() - CREATE_GAME")
+    parser.feed(
+        "D 12:00:00.1000000 GameState.DebugPrintPower() - "
+        "Player EntityID=2 PlayerID=1 GameAccountId=[hi=144115211015832391 lo=61456181]"
+    )
+    parser.feed(
+        "D 12:00:00.2000000 GameState.DebugPrintPower() - "
+        "Player EntityID=2 PlayerID=1 CardID=HERO_01"
+    )
+
+
+def _reward(parser: PowerLogParser, entity_id: int, card_id: str, controller: int = 1) -> None:
+    parser.feed(
+        f"D 12:00:01.0000000 GameState.DebugPrintPower() - "
+        f"FULL_ENTITY - Creating ID={entity_id} CardID={card_id}"
+    )
+    parser.feed(
+        "D 12:00:01.0000000 GameState.DebugPrintPower() - "
+        f"        tag=CONTROLLER value={controller}"
+    )
+    parser.feed(
+        "D 12:00:01.0000000 GameState.DebugPrintPower() - "
+        "tag=CARDTYPE value=BATTLEGROUND_QUEST_REWARD"
+    )
+    parser.feed(
+        "D 12:00:01.0000000 GameState.DebugPrintPower() -         tag=DISCOVER value=1"
+    )
+
+
+def test_parser_emits_reward_candidates_without_claiming_selection() -> None:
+    parser = PowerLogParser()
+    _local_player(parser)
+    _reward(parser, 100, "BG28_Reward_513")
+    _reward(parser, 101, "BG24_Reward_134")
+    _reward(parser, 102, "BG27_Reward_504")
+    events = parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=TURN value=2"
+    )
+    rewards = [
+        event for event in events if event.event_type is GameEventType.REWARD_CANDIDATES_SHOWN
+    ]
+    assert len(rewards) == 1
+    payload = rewards[0].payload
+    assert len(payload["candidates"]) == 3
+    assert payload["selection_confirmed"] is False
+    assert rewards[0].evidence_level == "OBSERVED"
+    assert rewards[0].verification_status == "PARTIAL"
+    assert rewards[0].confidence <= 0.6
+
+
+def test_parser_reward_disappearance_is_not_a_selection() -> None:
+    parser = PowerLogParser()
+    _local_player(parser)
+    _reward(parser, 100, "BG28_Reward_513")
+    parser.feed(
+        "D 12:00:02.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[id=100] tag=ZONE value=REMOVEDFROMGAME"
+    )
+    events = parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=TURN value=2"
+    )
+    rewards = [
+        event for event in events if event.event_type is GameEventType.REWARD_CANDIDATES_SHOWN
+    ]
+    assert rewards
+    assert rewards[0].payload["selection_confirmed"] is False
+
+
+def test_parser_ignores_opponent_reward_candidates() -> None:
+    parser = PowerLogParser()
+    _local_player(parser)
+    _reward(parser, 100, "BG28_Reward_513", controller=5)
+    events = parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=TURN value=2"
+    )
+    assert all(
+        event.event_type is not GameEventType.REWARD_CANDIDATES_SHOWN for event in events
+    )
+
+
+def _combat_game(parser: PowerLogParser) -> None:
+    _local_player(parser)
+    for tag, value in (("DAMAGE", "0"), ("HEALTH", "30"), ("ARMOR", "0")):
+        parser.feed(
+            f"D 12:00:01.0000000 GameState.DebugPrintPower() - "
+            f"TAG_CHANGE Entity=[id=2] tag={tag} value={value}"
+        )
+    started = parser.feed(
+        "D 12:00:02.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=1"
+    )
+    assert [event.event_type for event in started] == [GameEventType.COMBAT_STARTED]
+
+
+def test_parser_combat_damage_summary_is_observed_and_result_unknown() -> None:
+    parser = PowerLogParser()
+    _combat_game(parser)
+    parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=0"
+    )
+    for tag, value in (("DAMAGE", "5"), ("HEALTH", "25"), ("ARMOR", "2")):
+        parser.feed(
+            f"D 12:00:04.5000000 GameState.DebugPrintPower() - "
+            f"TAG_CHANGE Entity=[id=2] tag={tag} value={value}"
+        )
+    ended = parser.feed(
+        "D 12:00:05.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION"
+    )
+    summary = next(
+        event for event in ended if event.event_type is GameEventType.COMBAT_DAMAGE_SUMMARY
+    )
+    assert summary.payload["local_hero_damage_delta"] == 5
+    assert summary.payload["local_hero_health_delta"] == -5
+    assert summary.payload["local_hero_armor_delta"] == 2
+    assert summary.payload["damage_data_complete"] is True
+    assert summary.payload["combat_result"] == "UNKNOWN"
+    assert summary.payload["result_confirmed"] is False
+    assert summary.evidence_level == "OBSERVED"
+
+
+def test_parser_combat_summary_excludes_out_of_combat_changes() -> None:
+    parser = PowerLogParser()
+    _combat_game(parser)
+    parser.feed(
+        "D 12:00:03.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[id=2] tag=DAMAGE value=5"
+    )
+    first_end = parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=0"
+    )
+    assert all(
+        event.event_type is not GameEventType.COMBAT_DAMAGE_SUMMARY for event in first_end
+    )
+    first_summary = parser.feed(
+        "D 12:00:05.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION"
+    )
+    first = next(
+        event for event in first_summary if event.event_type is GameEventType.COMBAT_DAMAGE_SUMMARY
+    )
+    assert first.payload["local_hero_damage_delta"] == 5
+
+    # Out-of-combat damage must not leak into the next combat's snapshot.
+    parser.feed(
+        "D 12:00:06.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[id=2] tag=DAMAGE value=9"
+    )
+    parser.feed(
+        "D 12:00:07.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=1"
+    )
+    parser.feed(
+        "D 12:00:08.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=0"
+    )
+    second_summary = parser.feed(
+        "D 12:00:09.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION"
+    )
+    second = next(
+        event for event in second_summary if event.event_type is GameEventType.COMBAT_DAMAGE_SUMMARY
+    )
+    assert second.payload["local_hero_damage_delta"] == 0
+    assert second.payload["damage_data_complete"] is True
+
+
+def test_parser_combat_summary_keeps_missing_samples_null() -> None:
+    parser = PowerLogParser()
+    _local_player(parser)
+    parser.feed(
+        "D 12:00:02.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=1"
+    )
+    parser.feed(
+        "D 12:00:03.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=BACON_IN_COMBAT_PHASE value=0"
+    )
+    ended = parser.feed(
+        "D 12:00:04.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION"
+    )
+    summary = next(
+        event for event in ended if event.event_type is GameEventType.COMBAT_DAMAGE_SUMMARY
+    )
+    assert summary.payload["damage_data_complete"] is False
+    assert summary.payload["local_hero_damage_delta"] is None
+    assert summary.payload["local_hero_armor_delta"] is None

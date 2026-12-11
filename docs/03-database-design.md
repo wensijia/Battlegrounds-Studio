@@ -44,7 +44,8 @@ Alembic 迁移、WAL 模式，启用外键，忙等待超时为 5 秒。时间�
 
 `id`、`session_id`、`event_type`、`event_time`、`video_time_ms`、
 `recording_time_ms`、`source`、`confidence`、`payload_json`、`parser_version`、
-`raw_line`、`source_line_no`、`is_key`、`dedupe_key`、`run_id`、`created_at`。
+`evidence_level`、`verification_status`、`raw_reference`、`raw_line`、`source_line_no`、
+`is_key`、`dedupe_key`、`run_id`、`created_at`。
 `raw_line` 仅在启用 `privacy_keep_raw_lines` 时填充。
 `recording_time_ms` 是事件在录像内的位置，会被限制在 `[0, recording.duration_ms]`
 区间。`(session_id, dedupe_key)` 唯一，因此重新运行不会重复产生事件。事件仅追加；

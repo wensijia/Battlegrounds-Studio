@@ -5,6 +5,31 @@
 本项目的所有重要变更都记录在此。
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [0.5.0] - 2026-12-11
+
+### 新增
+
+- 事件证据体系：`game_event` 新增 `evidence_level`、`verification_status`、
+  `raw_reference`；事件同时保留来源、置信度和原始日志行号。
+- 奖励候选事件 `REWARD_CANDIDATES_SHOWN`：仅在本地玩家出现
+  `BATTLEGROUND_QUEST_REWARD` + `DISCOVER=1` 候选时生成，明确
+  `selection_confirmed=false`，不推断玩家最终选择。
+- 战斗伤害统计 `COMBAT_DAMAGE_SUMMARY`：按 `BACON_IN_COMBAT_PHASE` 边界记录本地英雄
+  生命/护甲变化；`combat_result=UNKNOWN`、`result_confirmed=false`，不生成单场胜负。
+- 解析器升级为 `power-log/1.4`。
+
+### 变更
+
+- 高光评分按证据等级加权（DIRECT 1.0 / OBSERVED 0.6 / INFERRED 0.3 / UNKNOWN 0）；
+  奖励候选与战斗伤害统计只作为低权重辅助信息，未确认事件不能单独形成确定性片段。
+- 分析时间线展示证据等级、验证状态、奖励候选和“最终选择：未知”，以及生命/护甲
+  变化和“战斗结果：暂无法确认”。
+
+### 测试
+
+- 新增奖励候选、候选消失不推断选择、多候选、战斗起止、生命/护甲变化、采样缺失、
+  阶段隔离、未确认事件评分和原始引用可追溯测试；后端共 61 个测试通过。
+
 ## [0.4.0] - 2026-12-11
 
 ### 新增

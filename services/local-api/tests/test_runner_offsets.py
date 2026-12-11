@@ -1,11 +1,16 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
 from pathlib import Path
 
+from app.agent.parser import ParsedEvent
 from app.agent.runner import live_game_offset
 from app.agent.tailer import PowerLogTailer
+from app.domain.enums import GameEventType
+from app.models.game import GameEvent, GameSession
 from fastapi.testclient import TestClient
+from sqlalchemy import select
 
 
 def _write(path: Path, lines: list[str]) -> bytes:
@@ -111,3 +116,43 @@ def test_power_tasklist_only_create_game_is_not_live(tmp_path: Path) -> None:
     _write(path, ["D 12:45:49 PowerTaskList.DebugPrintPower() -     CREATE_GAME"])
 
     assert live_game_offset(path) is None
+
+
+def test_store_event_persists_evidence_and_raw_reference(
+    client: TestClient, tmp_path: Path
+) -> None:
+    container = client.app.state.container
+    profile_id = client.get("/api/v1/profiles").json()["active_profile_id"]
+    with container.session_factory() as db:
+        game = GameSession(
+            profile_id=profile_id,
+            started_at=datetime.now(UTC),
+            recording_status="COMPLETED",
+            analysis_status="PENDING",
+            source="LOG",
+            confidence=0.9,
+        )
+        db.add(game)
+        db.commit()
+        session_id = game.id
+
+    agent = container.agent
+    agent._active_session_id = session_id
+    agent._log_path = tmp_path / "Power.log"
+    event = ParsedEvent(
+        GameEventType.REWARD_CANDIDATES_SHOWN,
+        {"selection_confirmed": False, "event_time": datetime.now(UTC).isoformat()},
+        confidence=0.6,
+        raw_line="raw reward line",
+        source_line_no=42,
+    )
+    asyncio.run(agent._store_event(event, True))
+
+    with container.session_factory() as db:
+        row = db.scalar(select(GameEvent).where(GameEvent.session_id == session_id))
+        assert row is not None
+        assert row.evidence_level == "OBSERVED"
+        assert row.verification_status == "PARTIAL"
+        assert row.raw_reference == f"{tmp_path / 'Power.log'}:42"
+        assert row.source_line_no == 42
+        assert row.raw_line == "raw reward line"

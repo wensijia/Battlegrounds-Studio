@@ -19,7 +19,7 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-最近一次本地结果：**53 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
+最近一次本地结果：**61 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
 mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生产构建成功
 （72 个模块）。
 

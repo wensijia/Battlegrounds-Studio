@@ -48,7 +48,8 @@ certainty (0.9 for a clean `CREATE_GAME`/`GAME_ENDED` pair, 0.5 for a fallback).
 
 `id`, `session_id`, `event_type`, `event_time`, `video_time_ms`,
 `recording_time_ms`, `source`, `confidence`, `payload_json`, `parser_version`,
-`raw_line`, `source_line_no`, `is_key`, `dedupe_key`, `run_id`, `created_at`.
+`evidence_level`, `verification_status`, `raw_reference`, `raw_line`,
+`source_line_no`, `is_key`, `dedupe_key`, `run_id`, `created_at`.
 `raw_line` is only populated when `privacy_keep_raw_lines` is enabled.
 `recording_time_ms` is the event position inside the recording, clamped to
 `[0, recording.duration_ms]`. `(session_id, dedupe_key)` is unique so a re-run

@@ -16,6 +16,10 @@ class TimelineEventOut(BaseModel):
     recording_time_ms: int | None = None
     video_time_ms: int | None = None
     source: str
+    evidence_level: str = "DIRECT"
+    verification_status: str = "VERIFIED"
+    raw_reference: str | None = None
+    source_line_no: int | None = None
     confidence: float
     payload: dict[str, Any] = Field(default_factory=dict, validation_alias="payload_json")
     parser_version: str

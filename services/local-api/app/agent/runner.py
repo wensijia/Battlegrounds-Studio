@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -134,6 +135,7 @@ class CaptureAgent:
         self._last_line_at: datetime | None = None
         self._discovery_at = 0.0
         self._live_check_at = 0.0
+        self._line_no = 0
         self._selected: LogDirCandidate | None = None
 
         self._process_name: str | None = None
@@ -358,6 +360,7 @@ class CaptureAgent:
         self._log_status = LogStatus.OK
 
     def _new_tailer(self, path: Path) -> PowerLogTailer:
+        self._line_no = 0
         stored: LogSourceState | None = None
         try:
             with self._session_factory() as session:
@@ -435,6 +438,7 @@ class CaptureAgent:
                     max_bytes_per_poll=self._settings.agent.catchup_max_bytes,
                 )
                 self._parser.reset()
+                self._line_no = 0
                 self._log_status = LogStatus.OK
                 self._log_detail = None
                 result = self._tailer.poll()
@@ -461,7 +465,11 @@ class CaptureAgent:
             keep_raw = self._config.values().privacy_keep_raw_lines
         events: list[ParsedEvent] = []
         for line in result.lines:
-            events.extend(self._parser.feed(line))
+            self._line_no += 1
+            events.extend(
+                replace(event, source_line_no=self._line_no)
+                for event in self._parser.feed(line)
+            )
         self._persist_offset(result.offset, result.file_size)
         await self._handle_events(events, keep_raw)
 
@@ -540,6 +548,14 @@ class CaptureAgent:
                         event_time=event_time,
                         video_time_ms=video_time_ms,
                         source="POWER_LOG",
+                        evidence_level=event.evidence_level or "DIRECT",
+                        verification_status=event.verification_status or "VERIFIED",
+                        raw_reference=(
+                            f"{self._log_path}:{event.source_line_no}"
+                            if self._log_path is not None and event.source_line_no is not None
+                            else None
+                        ),
+                        source_line_no=event.source_line_no,
                         confidence=event.confidence,
                         payload_json=dict(event.payload),
                         parser_version=PowerLogParser.version,

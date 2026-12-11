@@ -165,6 +165,10 @@ export interface GameEvent {
   payload: Record<string, unknown>
   parser_version: string
   is_key: boolean
+  evidence_level: string
+  verification_status: string
+  raw_reference?: string | null
+  source_line_no?: number | null
   raw_line?: string | null
   created_at: string
 }

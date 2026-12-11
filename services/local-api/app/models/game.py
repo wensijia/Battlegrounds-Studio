@@ -71,6 +71,11 @@ class GameEvent(Base):
     video_time_ms: Mapped[int | None] = mapped_column(Integer)
     recording_time_ms: Mapped[int | None] = mapped_column(Integer)
     source: Mapped[str] = mapped_column(String(32), default="POWER_LOG", nullable=False)
+    evidence_level: Mapped[str] = mapped_column(String(16), default="DIRECT", nullable=False)
+    verification_status: Mapped[str] = mapped_column(
+        String(16), default="VERIFIED", nullable=False
+    )
+    raw_reference: Mapped[str | None] = mapped_column(Text)
     confidence: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
     payload_json: Mapped[dict[str, Any]] = mapped_column(default=dict, nullable=False)
     parser_version: Mapped[str] = mapped_column(String(24), nullable=False)

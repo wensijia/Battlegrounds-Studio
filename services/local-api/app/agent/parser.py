@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
-from app.domain.enums import GameEventType
+from app.domain.enums import EvidenceLevel, GameEventType, VerificationStatus
 
 _TIMESTAMP_RE = re.compile(r"^[DWEI]\s+(\d{2}):(\d{2}):(\d{2})\.(\d{1,7})")
 _TAG_CHANGE_RE = re.compile(r"TAG_CHANGE Entity=(.+?)\s+tag=([A-Z_]+)\s+value=(\S+)")
@@ -33,6 +33,12 @@ _COMBAT_END_STEPS = {"MAIN_READY", "MAIN_START", "MAIN_START_TRIGGERS"}
 _PURCHASE_CARD = "TB_BaconShop_DragBuy"
 _SELL_CARD = "TB_BaconShop_DragSell"
 _REROLL_CARD = "TB_BaconShop_8p_Reroll_Button"
+_REWARD_CARDTYPE = "BATTLEGROUND_QUEST_REWARD"
+_TAG_LINE_RE = re.compile(r"tag=([A-Z0-9_]+)\s+value=(\S+)")
+_OBSERVED_EVENTS = {
+    GameEventType.REWARD_CANDIDATES_SHOWN,
+    GameEventType.COMBAT_DAMAGE_SUMMARY,
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -41,6 +47,28 @@ class ParsedEvent:
     payload: dict[str, object] = field(default_factory=dict)
     confidence: float = 0.5
     raw_line: str | None = None
+    evidence_level: str = ""
+    verification_status: str = ""
+    source_line_no: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.evidence_level and self.verification_status:
+            return
+        observed = self.event_type in _OBSERVED_EVENTS
+        object.__setattr__(
+            self,
+            "evidence_level",
+            self.evidence_level or (
+                EvidenceLevel.OBSERVED.value if observed else EvidenceLevel.DIRECT.value
+            ),
+        )
+        object.__setattr__(
+            self,
+            "verification_status",
+            self.verification_status or (
+                VerificationStatus.PARTIAL.value if observed else VerificationStatus.VERIFIED.value
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,7 +86,7 @@ class PowerLogParser:
     lines are ignored instead of guessing game facts.
     """
 
-    version = "power-log/1.3"
+    version = "power-log/1.4"
 
     def __init__(self) -> None:
         self.active = False
@@ -84,6 +112,18 @@ class PowerLogParser:
         self.player_ids_by_name: dict[str, int] = {}
         self.snapshot_active = False
         self.snapshot_token: str | None = None
+        self.current_entity_id: int | None = None
+        self.current_reward = False
+        self.reward_candidates: list[dict[str, object]] = []
+        self.reward_first_time: datetime | None = None
+        self.reward_last_time: datetime | None = None
+        self.reward_raw_line: str | None = None
+        self.reward_meta: dict[int, dict[str, object]] = {}
+        self.hero_stats: dict[int, dict[str, int]] = {}
+        self.combat_start_stats: dict[str, int | None] | None = None
+        self.combat_boundary: str | None = None
+        self.saw_combat_phase = False
+        self.pending_combat_summary: dict[str, object] | None = None
         self.block_depth = 0
         self.action: dict[str, object] | None = None
         self.action_depth = 0
@@ -112,6 +152,18 @@ class PowerLogParser:
         self.player_ids_by_name.clear()
         self.snapshot_active = False
         self.snapshot_token = None
+        self.current_entity_id = None
+        self.current_reward = False
+        self.reward_candidates.clear()
+        self.reward_first_time = None
+        self.reward_last_time = None
+        self.reward_raw_line = None
+        self.reward_meta.clear()
+        self.hero_stats.clear()
+        self.combat_start_stats = None
+        self.combat_boundary = None
+        self.saw_combat_phase = False
+        self.pending_combat_summary = None
         self.block_depth = 0
         self.action = None
         self.action_depth = 0
@@ -132,6 +184,12 @@ class PowerLogParser:
             self.snapshot_active = False
         events: list[ParsedEvent] = []
         event_time = self._event_time(stripped, current)
+        if (
+            self.reward_candidates
+            and self.reward_last_time is not None
+            and (event_time - self.reward_last_time).total_seconds() > 1.5
+        ):
+            self._flush_rewards(events)
         info = self._entity_info(stripped)
 
         if "CREATE_GAME" in stripped:
@@ -161,6 +219,10 @@ class PowerLogParser:
         if create_match:
             entity_id = int(create_match.group(1))
             card_id = create_match.group(2)
+            self.current_entity_id = entity_id
+            self.current_reward = "_Reward_" in card_id
+            if self.current_reward:
+                self.reward_meta[entity_id] = {"cardtype": None, "discover": False}
             self.cards[entity_id] = card_id
             if self._is_hero_card(card_id):
                 self.hero_cards[entity_id] = card_id
@@ -215,6 +277,8 @@ class PowerLogParser:
             ):
                 self.hero_by_player[player_id] = card_id
                 self.hero_identified = True
+                if self.local_hero_entity is None:
+                    self.local_hero_entity = self.local_player_entity
                 events.append(
                     ParsedEvent(
                         GameEventType.HERO_IDENTIFIED,
@@ -235,18 +299,13 @@ class PowerLogParser:
             card_match = _BLOCK_CARD_RE.search(stripped)
             card_id = card_match.group(1) if card_match else None
             self._start_action(block_type, card_id, event_time, stripped, events)
-            if block_type in {"ATTACK", "DEATHRATTLE"} and not self.in_combat:
-                self.in_combat = True
-                events.append(
-                    ParsedEvent(
-                        GameEventType.COMBAT_STARTED,
-                        {
-                            "block_type": block_type,
-                            "event_time": event_time.isoformat(),
-                        },
-                        0.5,
-                        raw_line=stripped,
-                    )
+            if (
+                block_type in {"ATTACK", "DEATHRATTLE"}
+                and not self.in_combat
+                and not self.saw_combat_phase
+            ):
+                self._begin_combat(
+                    "ATTACK", f"block:{block_type}", 0.5, event_time, stripped, events
                 )
 
         tag_match = _TAG_CHANGE_RE.search(stripped)
@@ -296,6 +355,23 @@ class PowerLogParser:
                             raw_line=stripped,
                         )
                     )
+            if (
+                tag == "BACON_IN_COMBAT_PHASE"
+                and "GameEntity" in entity
+                and value in {"0", "1"}
+            ):
+                self.saw_combat_phase = True
+                if value == "1":
+                    self._emit_combat_summary(event_time, stripped, events)
+                    self._begin_combat(
+                        "COMBAT_PHASE", "bacon_in_combat_phase=1", 0.9, event_time, stripped, events
+                    )
+                else:
+                    self._finish_combat(
+                        "COMBAT_PHASE", "bacon_in_combat_phase=0", 0.9, event_time, stripped, events
+                    )
+            if tag in {"DAMAGE", "HEALTH", "ARMOR"}:
+                self._record_hero_stat(info, tag, value)
             if tag == "DAMAGE":
                 self._handle_hero_damage(info, value, event_time, stripped, events)
             if tag == "PLAYER_TRIPLES":
@@ -319,32 +395,18 @@ class PowerLogParser:
                 is_new_step = value != self.last_step
                 if is_new_step:
                     self.last_step = value
-                if value == "MAIN_COMBAT" and not self.in_combat:
-                    self.in_combat = True
-                    events.append(
-                        ParsedEvent(
-                            GameEventType.COMBAT_STARTED,
-                            {
-                                "step": value,
-                                "event_time": event_time.isoformat(),
-                            },
-                            0.6,
-                            raw_line=stripped,
-                        )
+                # Damage from the combat is applied during the first
+                # MAIN_START resolution; MAIN_ACTION is the first safe point
+                # where the hero's damage/armor values are final.
+                if value == "MAIN_ACTION":
+                    self._emit_combat_summary(event_time, stripped, events)
+                if value == "MAIN_COMBAT" and not self.in_combat and not self.saw_combat_phase:
+                    self._begin_combat(
+                        "STEP", "step:MAIN_COMBAT", 0.6, event_time, stripped, events
                     )
                 if self.in_combat and value in _COMBAT_END_STEPS:
-                    self.in_combat = False
-                    events.append(
-                        ParsedEvent(
-                            GameEventType.COMBAT_ENDED,
-                            {
-                                "step": value,
-                                "turn": self.turn,
-                                "event_time": event_time.isoformat(),
-                            },
-                            0.5,
-                            raw_line=stripped,
-                        )
+                    self._finish_combat(
+                        "STEP", f"step:{value}", 0.5, event_time, stripped, events
                     )
                 if is_new_step:
                     events.append(
@@ -379,6 +441,8 @@ class PowerLogParser:
                 if local_ids and (info is None or info.entity_id not in local_ids):
                     pass
                 elif not self.ended:
+                    self._emit_combat_summary(event_time, stripped, events)
+                    self._flush_rewards(events)
                     rank = self._final_rank()
                     if rank is None and value == "WON":
                         rank = 1
@@ -399,6 +463,8 @@ class PowerLogParser:
                         )
                     )
             elif tag == "STATE" and value == "COMPLETE" and not self.ended:
+                self._emit_combat_summary(event_time, stripped, events)
+                self._flush_rewards(events)
                 rank = self._final_rank()
                 if rank is not None:
                     self._emit_result(rank, event_time, stripped, events)
@@ -421,6 +487,40 @@ class PowerLogParser:
                         0.8,
                         raw_line=stripped,
                     )
+                )
+
+        plain_tag = _TAG_LINE_RE.search(stripped)
+        if plain_tag and "TAG_CHANGE" not in stripped and self.current_entity_id is not None:
+            plain_name, plain_value = plain_tag.group(1), plain_tag.group(2)
+            entity_id = self.current_entity_id
+            if plain_name == "CONTROLLER":
+                with contextlib.suppress(ValueError):
+                    self.players[entity_id] = int(plain_value)
+                card_id = self.cards.get(entity_id, "")
+                if "_Reward_" in card_id:
+                    self.current_reward = True
+                    self._add_reward_candidate(entity_id, event_time, stripped)
+            elif plain_name == "CARDTYPE" and plain_value == _REWARD_CARDTYPE:
+                self.current_reward = True
+                self.reward_meta.setdefault(entity_id, {"cardtype": None, "discover": False})[
+                    "cardtype"
+                ] = plain_value
+                self._add_reward_candidate(entity_id, event_time, stripped)
+            elif plain_name == "DISCOVER" and plain_value == "1" and self.current_reward:
+                self.reward_meta.setdefault(entity_id, {"cardtype": None, "discover": False})[
+                    "discover"
+                ] = True
+                self._add_reward_candidate(entity_id, event_time, stripped)
+            elif plain_name in {"DAMAGE", "HEALTH", "ARMOR"}:
+                self._record_hero_stat(
+                    EntityInfo(
+                        entity_id,
+                        self.cards.get(entity_id),
+                        self.names.get(entity_id),
+                        None,
+                    ),
+                    plain_name,
+                    plain_value,
                 )
 
         if "BLOCK_END" in stripped and "BLOCK_START" not in stripped:
@@ -664,6 +764,198 @@ class PowerLogParser:
     def _seat(self) -> int:
         return self.local_player_id if self.local_player_id is not None else 1
 
+    def _add_reward_candidate(
+        self, entity_id: int, event_time: datetime, raw_line: str
+    ) -> None:
+        if self.local_player_id is None:
+            return
+        if self.players.get(entity_id) != self.local_player_id:
+            return
+        card_id = self.cards.get(entity_id)
+        if not card_id or "_Reward_" not in card_id:
+            return
+        if any(candidate["entity_id"] == entity_id for candidate in self.reward_candidates):
+            return
+        if self.reward_first_time is None:
+            self.reward_first_time = event_time
+            self.reward_raw_line = raw_line
+        self.reward_last_time = event_time
+        self.reward_candidates.append(
+            {
+                "entity_id": entity_id,
+                "card_id": card_id,
+                "name": self.names.get(entity_id),
+            }
+        )
+
+    def _flush_rewards(self, events: list[ParsedEvent]) -> None:
+        if not self.reward_candidates:
+            return
+        candidates: list[dict[str, object]] = []
+        for candidate in self.reward_candidates:
+            entity_id = candidate.get("entity_id")
+            if not isinstance(entity_id, int):
+                continue
+            meta = self.reward_meta.get(entity_id, {})
+            if meta.get("cardtype") == _REWARD_CARDTYPE and meta.get("discover") is True:
+                candidates.append(candidate)
+        if not candidates:
+            self.reward_candidates.clear()
+            self.reward_first_time = None
+            self.reward_last_time = None
+            self.reward_raw_line = None
+            return
+        for candidate in candidates:
+            entity_id = candidate.get("entity_id")
+            if isinstance(entity_id, int):
+                candidate["name"] = candidate.get("name") or self.names.get(entity_id)
+        event_time = self.reward_first_time or datetime.now(UTC)
+        events.append(
+            ParsedEvent(
+                GameEventType.REWARD_CANDIDATES_SHOWN,
+                {
+                    "candidates": candidates,
+                    "candidate_count": len(candidates),
+                    "selection_confirmed": False,
+                    "event_time": event_time.isoformat(),
+                },
+                0.6,
+                raw_line=self.reward_raw_line,
+            )
+        )
+        self.reward_candidates.clear()
+        self.reward_first_time = None
+        self.reward_last_time = None
+        self.reward_raw_line = None
+
+    def _record_hero_stat(
+        self, info: EntityInfo | None, tag: str, value: str
+    ) -> None:
+        if info is None or self.local_hero_entity is None:
+            return
+        if info.entity_id != self.local_hero_entity:
+            return
+        with contextlib.suppress(ValueError):
+            self.hero_stats.setdefault(info.entity_id, {})[tag] = int(value)
+
+    def _begin_combat(
+        self,
+        boundary: str,
+        detail: str,
+        confidence: float,
+        event_time: datetime,
+        raw_line: str,
+        events: list[ParsedEvent],
+    ) -> None:
+        if self.in_combat:
+            return
+        self.in_combat = True
+        self.combat_boundary = f"{boundary}:{detail}"
+        stats = self.hero_stats.get(self.local_hero_entity or -1, {})
+        self.combat_start_stats = {
+            "damage": stats.get("DAMAGE"),
+            "health": stats.get("HEALTH"),
+            "armor": stats.get("ARMOR"),
+        }
+        events.append(
+            ParsedEvent(
+                GameEventType.COMBAT_STARTED,
+                {
+                    "boundary": boundary,
+                    "detail": detail,
+                    "turn": self.turn,
+                    "event_time": event_time.isoformat(),
+                },
+                confidence,
+                raw_line=raw_line,
+            )
+        )
+
+    def _finish_combat(
+        self,
+        boundary: str,
+        detail: str,
+        confidence: float,
+        event_time: datetime,
+        raw_line: str,
+        events: list[ParsedEvent],
+    ) -> None:
+        if not self.in_combat:
+            return
+        self.in_combat = False
+        # Damage is applied after BACON_IN_COMBAT_PHASE flips back to 0. Keep
+        # the start snapshot and emit the summary at the next MAIN_START, when
+        # the observed hero damage/armor values are final.
+        self.pending_combat_summary = {
+            "start": dict(self.combat_start_stats or {}),
+            "boundary": self.combat_boundary or f"{boundary}:{detail}",
+            "ended_at": event_time,
+        }
+        events.append(
+            ParsedEvent(
+                GameEventType.COMBAT_ENDED,
+                {
+                    "boundary": boundary,
+                    "detail": detail,
+                    "turn": self.turn,
+                    "event_time": event_time.isoformat(),
+                },
+                confidence,
+                raw_line=raw_line,
+            )
+        )
+        self.combat_start_stats = None
+        self.combat_boundary = None
+
+    def _emit_combat_summary(
+        self, event_time: datetime, raw_line: str, events: list[ParsedEvent]
+    ) -> None:
+        pending = self.pending_combat_summary
+        if pending is None:
+            return
+        self.pending_combat_summary = None
+        start = pending.get("start")
+        if not isinstance(start, dict):
+            start = {}
+        stats = self.hero_stats.get(self.local_hero_entity or -1, {})
+        complete = all(
+            isinstance(start.get(key), int) and isinstance(stats.get(tag), int)
+            for key, tag in (("damage", "DAMAGE"), ("armor", "ARMOR"))
+        )
+        damage_delta = None
+        health_delta = None
+        armor_delta = None
+        if isinstance(start.get("damage"), int) and isinstance(stats.get("DAMAGE"), int):
+            damage_delta = int(stats["DAMAGE"]) - int(start["damage"])
+            # HEARTHSTONE does not emit a HEALTH tag for heroes. Damage on the
+            # hero is the authoritative health loss, so health delta is the
+            # negative of the observed damage delta.
+            health_delta = -damage_delta
+        if isinstance(start.get("armor"), int) and isinstance(stats.get("ARMOR"), int):
+            armor_delta = int(stats["ARMOR"]) - int(start["armor"])
+        ended_at = pending.get("ended_at")
+        events.append(
+            ParsedEvent(
+                GameEventType.COMBAT_DAMAGE_SUMMARY,
+                {
+                    "local_hero_damage_delta": damage_delta,
+                    "local_hero_health_delta": health_delta,
+                    "local_hero_armor_delta": armor_delta,
+                    "damage_data_complete": complete,
+                    "health_source": "damage_tag",
+                    "sampling": f"{pending.get('boundary')}->MAIN_START",
+                    "combat_ended_at": (
+                        ended_at.isoformat() if isinstance(ended_at, datetime) else None
+                    ),
+                    "combat_result": "UNKNOWN",
+                    "result_confirmed": False,
+                    "event_time": event_time.isoformat(),
+                },
+                0.7 if complete else 0.4,
+                raw_line=raw_line,
+            )
+        )
+
     def _mark_snapshot(self, events: list[ParsedEvent]) -> list[ParsedEvent]:
         if not self.snapshot_active:
             return events
@@ -677,6 +969,9 @@ class PowerLogParser:
                     payload,
                     min(event.confidence, 0.4),
                     event.raw_line,
+                    event.evidence_level,
+                    event.verification_status,
+                    event.source_line_no,
                 )
             )
         return marked

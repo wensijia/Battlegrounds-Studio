@@ -92,9 +92,10 @@ continues where it stopped.
 
 ## Parser contract
 
-`PowerLogParser.version = "power-log/1.3"`. Each `ParsedEvent` carries an event
-type, a payload, a confidence, and optionally the raw line. Only stable markers
-are interpreted:
+`PowerLogParser.version = "power-log/1.4"`. Each `ParsedEvent` carries an event
+type, a payload, a confidence, the raw line, an evidence level
+(`DIRECT`/`OBSERVED`/`INFERRED`/`UNKNOWN`), and a verification status. Only
+stable markers are interpreted:
 
 | Trigger | Event | Confidence |
 | --- | --- | --- |
@@ -103,14 +104,16 @@ are interpreted:
 | `tag=STEP` | `GAME_PHASE_CHANGED` | 0.60 |
 | local hero `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
 | `tag=STATE value=COMPLETE` | `GAME_ENDED` (result from placement) | 0.80 |
-| `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
-| `STEP` leaves combat to `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
+| `BACON_IN_COMBAT_PHASE=1` (preferred) or `BLOCK_START ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.90 / 0.50 |
+| `BACON_IN_COMBAT_PHASE=0` or combat phase ends | `COMBAT_ENDED` | 0.90 / 0.50 |
+| next `MAIN_ACTION` after combat | `COMBAT_DAMAGE_SUMMARY` (health/armor deltas, result unknown) | 0.70 / 0.40 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragBuy` + target to `HAND` | `MINION_PURCHASED` | 0.80 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragSell` + target to `SETASIDE` | `MINION_SOLD` | 0.80 |
 | `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
 | `TAG_CHANGE` local hero `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
 | local hero `tag=PLAYER_TRIPLES` increases | `TRIPLE_CREATED` | 0.80 |
 | `PLAYER_LEADERBOARD_PLACE` confirmed for local player | `PLAYER_RESULT` | 0.80 |
+| local `BATTLEGROUND_QUEST_REWARD` + `DISCOVER=1` candidates | `REWARD_CANDIDATES_SHOWN` (no selection) | 0.60 |
 | `PLAYSTATE=WON` with no placement | `PLAYER_RESULT` rank 1 | 0.85 |
 | `FULL_ENTITY` + `HERO_ENTITY` (real BG hero) | `HERO_IDENTIFIED` | 0.70 |
 | `Player ... CardID=*HERO*` (synthetic fallback) | `HERO_IDENTIFIED` | 0.60 |
@@ -137,6 +140,16 @@ Rules:
   match result.
 - Triples come from increases in the local hero's `PLAYER_TRIPLES` counter. This
   was validated on 17 real games from 2026-12-11: 41 triples across 16 games.
+- Rewards are candidates only: the event requires
+  `CARDTYPE=BATTLEGROUND_QUEST_REWARD`, `DISCOVER=1`, and a local controller, and
+  always carries `selection_confirmed=false`. Candidate disappearance or board
+  changes are never treated as a selection.
+- Combat damage summaries sample local hero `DAMAGE`/`ARMOR` inside the
+  `BACON_IN_COMBAT_PHASE` boundary; health change is the negated `DAMAGE` delta.
+  `combat_result` is always `UNKNOWN` and `result_confirmed=false`; incomplete
+  sampling produces null fields plus `damage_data_complete=false`.
+- Reward candidates and combat damage summaries use `OBSERVED`/`PARTIAL`
+  evidence. Confidence measures recognition, not truth of a business conclusion.
 - When the log only emits `STATE=COMPLETE`, the result is derived from placement:
   first place is `WON`, every other placement is `LOST`; Battlegrounds has no draw.
 - No hero, rank, or MMR is invented. If the log does not identify a hero, the UI
@@ -167,9 +180,14 @@ for shared machines. Never publish raw logs.
 ## Known limits
 
 - The parser understands lifecycle markers, shop purchases/sells/rerolls, local
-  hero damage, and final placement. It does not reconstruct full board state,
-  minion stats, combat win/loss, rewards, or MMR; those need a richer protocol
-  implementation and validation against many game builds.
+  hero damage, combat boundaries and damage summaries, and final placement. It
+  does not reconstruct full board state, minion stats, per-combat win/loss,
+  reward selection, or MMR.
+- Rewards: candidate appearances are recognized, but the log has no reliable
+  "which reward the local player picked" marker. No selection event is emitted;
+  the UI says "selection: unknown".
+- Combat: `COMBAT_WON`/`COMBAT_LOST`/`COMBAT_TIED` are not emitted. Health and
+  armor deltas are situation statistics, not proof of a combat result.
 - Hearthstone log format is not a stable public API; patterns can change between
   builds. The version string exists so future parsers can coexist.
 - `Power.log` can be large during a long session (tens of MB). The tailer is

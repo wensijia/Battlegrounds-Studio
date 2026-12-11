@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: 'Local capture suite',
-    version: 'v0.4.0 · local only',
+    version: 'v0.5.0 · local only',
     disclaimer: 'No game memory is read. Power.log and OBS are passive sources.',
     apiError: 'Local API error:',
     dismiss: 'Dismiss',
@@ -112,6 +112,8 @@ export default {
     event: {
       GAME_DETECTED: 'Game detected',
       GAME_STARTED: 'Game started',
+      REWARD_CANDIDATES_SHOWN: 'Reward candidates shown',
+      COMBAT_DAMAGE_SUMMARY: 'Combat damage summary',
       GAME_PHASE_CHANGED: 'Game phase changed',
       TURN_CHANGED: 'Turn changed',
       HERO_IDENTIFIED: 'Hero identified',
@@ -126,6 +128,18 @@ export default {
       GAME_ENDED: 'Game ended',
       LOG_ROTATED: 'Log rotated',
       UNKNOWN_EVENT: 'Unknown event',
+    },
+    evidence: {
+      DIRECT: 'Direct',
+      OBSERVED: 'Observed',
+      INFERRED: 'Inferred',
+      UNKNOWN: 'Unknown',
+    },
+    verification: {
+      VERIFIED: 'Verified',
+      PARTIAL: 'Partial',
+      UNVERIFIED: 'Unverified',
+      UNKNOWN: 'Unknown',
     },
     analysisTrigger: {
       MANUAL: 'Manual',
@@ -300,6 +314,14 @@ export default {
     keyEvent: 'Key',
     snapshot: 'Reconnect snapshot',
     snapshotHelp: 'Full-state snapshot after a reconnect; timestamps cluster and it is excluded from highlight scoring.',
+    rewardCandidates: 'Reward candidates',
+    selectionUnknown: 'Final choice: unknown',
+    healthChange: 'Health change',
+    armorChange: 'Armor change',
+    combatResultUnknown: 'Combat result: unavailable',
+    damageIncomplete: 'Incomplete samples',
+    evidence: 'Evidence level',
+    verification: 'Verification',
     turn: 'Turn {turn}',
     eventCount: '{count} events',
   },

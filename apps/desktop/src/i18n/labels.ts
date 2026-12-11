@@ -10,6 +10,8 @@ type LabelGroup =
   | 'source'
   | 'stopReason'
   | 'event'
+  | 'evidence'
+  | 'verification'
   | 'theme'
   | 'obsMode'
 
@@ -31,6 +33,8 @@ export function useLabels() {
     source: (value: string | null | undefined) => label('source', value),
     stopReason: (value: string | null | undefined) => label('stopReason', value),
     eventType: (value: string) => label('event', value),
+    evidence: (value: string | null | undefined) => label('evidence', value),
+    verification: (value: string | null | undefined) => label('verification', value),
     logStatus: (value: string | null | undefined) => label('logStatus', value),
     theme: (value: string | null | undefined) => label('theme', value),
     obsMode: (value: string | null | undefined) => label('obsMode', value),

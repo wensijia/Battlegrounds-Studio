@@ -97,6 +97,24 @@ class GameEventType(StrEnum):
     GAME_ENDED = "GAME_ENDED"
     LOG_ROTATED = "LOG_ROTATED"
     UNKNOWN_EVENT = "UNKNOWN_EVENT"
+    REWARD_CANDIDATES_SHOWN = "REWARD_CANDIDATES_SHOWN"
+    COMBAT_DAMAGE_SUMMARY = "COMBAT_DAMAGE_SUMMARY"
+
+
+class EvidenceLevel(StrEnum):
+    """How directly the log proves an event."""
+
+    DIRECT = "DIRECT"
+    OBSERVED = "OBSERVED"
+    INFERRED = "INFERRED"
+    UNKNOWN = "UNKNOWN"
+
+
+class VerificationStatus(StrEnum):
+    VERIFIED = "VERIFIED"
+    PARTIAL = "PARTIAL"
+    UNVERIFIED = "UNVERIFIED"
+    UNKNOWN = "UNKNOWN"
 
 
 class HighlightType(StrEnum):

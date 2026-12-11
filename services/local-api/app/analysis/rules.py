@@ -13,6 +13,8 @@ DEFAULT_WEIGHTS: dict[str, float] = {
     "SHOP_REROLLED": 1.0,
     "HERO_IDENTIFIED": 5.0,
     "TRIPLE_CREATED": 20.0,
+    "REWARD_CANDIDATES_SHOWN": 2.0,
+    "COMBAT_DAMAGE_SUMMARY": 3.0,
 }
 
 DEFAULT_OPTIONS: dict[str, float] = {

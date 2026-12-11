@@ -14,6 +14,8 @@ def _entry(event_id: str, kind: str, ms: int, **payload: object) -> TimelineEntr
         event_time=datetime(2026, 12, 10, 12, 0, tzinfo=UTC),
         recording_ms=ms,
         confidence=0.8,
+        evidence_level="DIRECT",
+        verification_status="VERIFIED",
         is_key=True,
         payload=dict(payload),
     )
@@ -62,3 +64,25 @@ def test_scoring_ignores_reconnect_snapshot_events() -> None:
         _entry("3", "COMBAT_ENDED", 24_000, turn=8, snapshot=True),
     ]
     assert score_timeline(timeline, default_rules(), 60_000) == []
+
+
+def test_observed_unconfirmed_reward_is_not_a_deterministic_highlight() -> None:
+    entry = _entry(
+        "r1",
+        "REWARD_CANDIDATES_SHOWN",
+        10_000,
+        selection_confirmed=False,
+        candidates=[{"card_id": "BG28_Reward_513"}],
+    )
+    entry = TimelineEntry(
+        event_id=entry.event_id,
+        event_type=entry.event_type,
+        event_time=entry.event_time,
+        recording_ms=entry.recording_ms,
+        confidence=0.6,
+        evidence_level="OBSERVED",
+        verification_status="PARTIAL",
+        is_key=True,
+        payload=entry.payload,
+    )
+    assert score_timeline([entry], default_rules(), 60_000) == []

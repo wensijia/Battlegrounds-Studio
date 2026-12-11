@@ -99,7 +99,7 @@
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/sessions/{id}/analysis` | 对局、最新的 `analysis_run`、片段、摘要 |
-| GET | `/sessions/{id}/timeline` | 带 `recording_time_ms`、`is_key` 的事件 |
+| GET | `/sessions/{id}/timeline` | 带 `recording_time_ms`、`is_key`、`evidence_level`、`verification_status`、`raw_reference` 的事件 |
 | GET | `/sessions/{id}/highlights` | 该对局的候选片段 |
 | POST | `/sessions/{id}/analyze` | 请求体 `{force}`；手动触发，未强制时幂等 |
 | GET | `/analysis/runs/{run_id}` | 持久化的运行状态、统计与错误 |

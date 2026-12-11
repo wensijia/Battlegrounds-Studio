@@ -35,6 +35,12 @@ def _seed(client: TestClient, settings_duration_ms: int = 60_000) -> tuple[str, 
             ("GAME_STARTED", 0, 0.9, {}),
             ("COMBAT_STARTED", 20_000, 0.5, {"turn": 12}),
             ("HERO_DAMAGED", 21_000, 0.8, {"turn": 12, "delta": 12, "damage": 12}),
+            (
+                "REWARD_CANDIDATES_SHOWN",
+                30_000,
+                0.6,
+                {"selection_confirmed": False, "candidates": [{"card_id": "BG28_Reward_513"}]},
+            ),
             ("GAME_ENDED", 50_000, 0.85, {"result": "WON", "turn": 18}),
             ("PLAYER_RESULT", 50_100, 0.85, {"rank": 1, "turn": 18}),
         ]
@@ -47,7 +53,14 @@ def _seed(client: TestClient, settings_duration_ms: int = 60_000) -> tuple[str, 
                     source="POWER_LOG",
                     confidence=confidence,
                     payload_json=payload,
-                    parser_version="power-log/1.1",
+                    parser_version="power-log/1.3",
+                    evidence_level=(
+                        "OBSERVED" if event_type == "REWARD_CANDIDATES_SHOWN" else "DIRECT"
+                    ),
+                    verification_status=(
+                        "PARTIAL" if event_type == "REWARD_CANDIDATES_SHOWN" else "VERIFIED"
+                    ),
+                    raw_reference=f"power.log:{offset_ms}",
                 )
             )
         db.commit()
@@ -73,8 +86,13 @@ def test_analysis_generates_and_edits_segments(client: TestClient) -> None:
     assert segment["reason"]
 
     timeline = client.get(f"/api/v1/sessions/{session_id}/timeline").json()
-    assert len(timeline) == 5
+    assert len(timeline) == 6
     assert all(row["recording_time_ms"] is not None for row in timeline)
+    reward = next(row for row in timeline if row["event_type"] == "REWARD_CANDIDATES_SHOWN")
+    assert reward["evidence_level"] == "OBSERVED"
+    assert reward["verification_status"] == "PARTIAL"
+    assert reward["raw_reference"] == "power.log:30000"
+    assert reward["payload"]["selection_confirmed"] is False
     key_events = [row for row in timeline if row["is_key"]]
     assert key_events
 

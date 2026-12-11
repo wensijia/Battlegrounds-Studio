@@ -78,8 +78,8 @@ Verbose=true
 
 ## 解析器契约
 
-`PowerLogParser.version = "power-log/1.3"`。每个 `ParsedEvent` 携带事件类型、载荷、
-置信度，以及可选的原始行。只解释稳定的标记：
+`PowerLogParser.version = "power-log/1.4"`。每个 `ParsedEvent` 携带事件类型、载荷、
+置信度、原始行、证据等级（`DIRECT`/`OBSERVED`/`INFERRED`/`UNKNOWN`）和验证状态。只解释稳定的标记：
 
 | 触发条件 | 事件 | 置信度 |
 | --- | --- | --- |
@@ -88,14 +88,16 @@ Verbose=true
 | `tag=STEP` | `GAME_PHASE_CHANGED` | 0.60 |
 | 本地英雄 `PLAYSTATE` = `WON`/`LOST`/`TIED` | `GAME_ENDED` | 0.85 |
 | `tag=STATE value=COMPLETE` | `GAME_ENDED`（按排名推导胜负） | 0.80 |
-| `BLOCK_START BlockType=ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.50 |
-| `STEP` 从战斗转出到 `MAIN_READY`/`MAIN_START*` | `COMBAT_ENDED` | 0.50 |
+| `BACON_IN_COMBAT_PHASE=1`（优先）或 `BLOCK_START ATTACK`/`DEATHRATTLE` | `COMBAT_STARTED` | 0.90 / 0.50 |
+| `BACON_IN_COMBAT_PHASE=0` 或战斗阶段结束 | `COMBAT_ENDED` | 0.90 / 0.50 |
+| 战斗结束后下一次 `MAIN_ACTION` | `COMBAT_DAMAGE_SUMMARY`（生命/护甲变化，结果未知） | 0.70 / 0.40 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragBuy`，目标为 `HAND` | `MINION_PURCHASED` | 0.80 |
 | `BLOCK_START ... cardId=TB_BaconShop_DragSell`，目标为 `SETASIDE` | `MINION_SOLD` | 0.80 |
 | `cardId=TB_BaconShop_8p_Reroll_Button` | `SHOP_REROLLED` | 0.75 |
 | `TAG_CHANGE` 本地英雄 `tag=DAMAGE` | `HERO_DAMAGED` | 0.80 |
 | `TAG_CHANGE` 本地英雄 `tag=PLAYER_TRIPLES` 增加 | `TRIPLE_CREATED` | 0.80 |
 | `PLAYER_LEADERBOARD_PLACE` 确认为本地玩家 | `PLAYER_RESULT` | 0.80 |
+| 本地玩家 `BATTLEGROUND_QUEST_REWARD` + `DISCOVER=1` 候选 | `REWARD_CANDIDATES_SHOWN`（不确认选择） | 0.60 |
 | `PLAYSTATE=WON` 且无排名信息 | `PLAYER_RESULT` 排名 1 | 0.85 |
 | `FULL_ENTITY` + `HERO_ENTITY`（真实的酒馆战棋英雄） | `HERO_IDENTIFIED` | 0.70 |
 | `Player ... CardID=*HERO*`（合成回退） | `HERO_IDENTIFIED` | 0.60 |
@@ -119,6 +121,13 @@ Verbose=true
   随从的 `PLAYSTATE` 不会决定对局结果。
 - 三连以本地英雄的 `PLAYER_TRIPLES` 计数增加为准；已在 12 月 11 日的 17 局真实日志中
   验证，16 局共识别 41 次三连。
+- 奖励只统计“候选出现”：要求 `CARDTYPE=BATTLEGROUND_QUEST_REWARD`、`DISCOVER=1` 且
+  控制者为本地玩家；事件携带 `selection_confirmed=false`。候选消失或阵容变化不能推断选择。
+- 战斗伤害统计在 `BACON_IN_COMBAT_PHASE` 边界内采样本地英雄的 `DAMAGE`/`ARMOR`；
+  生命值 = `-DAMAGE` 变化。`combat_result` 固定 `UNKNOWN`，`result_confirmed=false`；
+  采样不完整时字段为空并标记 `damage_data_complete=false`。
+- 奖励和战斗伤害统计属于 `OBSERVED`/`PARTIAL` 证据；置信度只表示识别把握，不表示
+  业务结论已被确认。
 - 如果日志只给出 `STATE=COMPLETE`，则用最终排名推导结果：第 1 名为 `WON`，其余为
   `LOST`；酒馆战棋没有平局。
 - 不会臆造英雄、排名或 MMR。如果日志未识别出英雄，UI 会显示 "Not identified"（未识别）。
@@ -145,11 +154,12 @@ Verbose=true
 
 ## 已知限制
 
-- 解析器理解生命周期标记、酒馆购买/出售/刷新、三连、本地英雄受伤和最终排名，但不会
-  重建完整棋盘状态、随从属性、**每一场战斗的胜负**、奖励选择或 MMR。战斗起止时间是可
-  验证的；逐场战斗结果仍需要更丰富的协议样本，不能从伤害或 `PLAYSTATE` 随意推断。
-- 奖励：日志中能看到 `BATTLEGROUND_QUEST_REWARD` 候选实体和 `BG*_Reward_*` 卡牌，但
-  没有可靠的“本地玩家选择了哪一项”标记；因此只统计已确认的事件，不声称奖励选择。
+- 解析器理解生命周期标记、酒馆购买/出售/刷新、三连、本地英雄受伤、战斗起止和战斗
+  伤害统计，但不会重建完整棋盘状态、随从属性、**每一场战斗的胜负**、奖励选择或 MMR。
+- 奖励：可以识别候选出现，但日志没有可靠的“本地玩家最终选择了哪一项”标记；因此
+  不生成选择事件，UI 显示“最终选择：未知”。
+- 战斗：不生成 `COMBAT_WON`/`COMBAT_LOST`/`COMBAT_TIED`。伤害和护甲变化只作为局势
+  统计，不能证明单场战斗胜负。
 - 炉石传说日志格式不是稳定的公共 API；匹配模式可能在不同版本间变化。版本字符串的
   存在是为了让未来的解析器可以共存。
 - 在长时间对局中，`Power.log` 可能很大（数十 MB）。尾部读取器是增量的，但完整重放

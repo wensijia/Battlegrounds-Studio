@@ -5,6 +5,35 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.5.0] - 2026-12-11
+
+### Added
+
+- Event evidence model: `game_event` now stores `evidence_level`,
+  `verification_status`, and `raw_reference`; events keep their source,
+  confidence, and raw log line number.
+- `REWARD_CANDIDATES_SHOWN` is emitted only when the local player is shown
+  `BATTLEGROUND_QUEST_REWARD` + `DISCOVER=1` candidates. It carries
+  `selection_confirmed=false` and never infers the player's final choice.
+- `COMBAT_DAMAGE_SUMMARY` records local hero health/armor deltas inside
+  `BACON_IN_COMBAT_PHASE` boundaries. `combat_result=UNKNOWN` and
+  `result_confirmed=false`; no per-combat win/loss event is produced.
+- Parser upgraded to `power-log/1.4`.
+
+### Changed
+
+- Highlight scoring is weighted by evidence level (DIRECT 1.0 / OBSERVED 0.6 /
+  INFERRED 0.3 / UNKNOWN 0); reward candidates and damage summaries are low-weight
+  auxiliary signals and cannot form a deterministic segment on their own.
+- The analysis timeline shows evidence/verification, reward candidates with
+  "selection: unknown", health/armor deltas, and "combat result: unknown".
+
+### Tests
+
+- Added reward-candidate, disappearance-not-selection, multiple-candidate,
+  combat start/end, health/armor delta, missing-sample, phase-isolation,
+  unconfirmed-scoring, and raw-reference tests; 61 backend tests pass.
+
 ## [0.4.0] - 2026-12-11
 
 ### Added

@@ -13,6 +13,8 @@ class TimelineEntry:
     event_time: datetime
     recording_ms: int
     confidence: float
+    evidence_level: str
+    verification_status: str
     is_key: bool
     payload: dict[str, object]
 
@@ -54,6 +56,8 @@ def build_timeline(
                 event_time=event_time,
                 recording_ms=int(round(offset)),
                 confidence=event.confidence,
+                evidence_level=event.evidence_level,
+                verification_status=event.verification_status,
                 is_key=event.is_key,
                 payload=dict(event.payload_json or {}),
             )

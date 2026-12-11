@@ -7,6 +7,10 @@ from typing import Any
 from app.analysis.timeline import TimelineEntry
 
 CATEGORY_PRIORITY = ["COMBAT", "HERO_DAMAGE", "GAME_END", "PURCHASE_STREAK", "COMBO"]
+
+# OBSERVED damage/reward facts are useful context but must not score like
+# directly verified events. INFERRED/UNKNOWN events never contribute.
+EVIDENCE_FACTOR = {"DIRECT": 1.0, "OBSERVED": 0.6, "INFERRED": 0.3, "UNKNOWN": 0.0}
 CATEGORY_TITLES = {
     "COMBAT": "战斗高光",
     "HERO_DAMAGE": "英雄受创",
@@ -20,6 +24,8 @@ EVENT_LABELS = {
     "HERO_DAMAGED": "英雄受创",
     "GAME_ENDED": "对局结束",
     "PLAYER_RESULT": "最终排名",
+    "REWARD_CANDIDATES_SHOWN": "奖励候选出现",
+    "COMBAT_DAMAGE_SUMMARY": "战斗伤害统计",
     "MINION_PURCHASED": "购买随从",
     "MINION_SOLD": "出售随从",
     "SHOP_REROLLED": "刷新商店",
@@ -105,7 +111,9 @@ def score_timeline(
     anchors = [
         entry
         for entry in timeline
-        if weights.get(entry.event_type, 0.0) > 0
+        if entry.is_key
+        and weights.get(entry.event_type, 0.0) > 0
+        and entry.verification_status in {"VERIFIED", "PARTIAL"}
         and entry.payload.get("snapshot") is not True
     ]
     candidates: list[SegmentCandidate] = []
@@ -118,7 +126,9 @@ def score_timeline(
         for entry in timeline:
             if entry.payload.get("snapshot") is True:
                 continue
-            weight = weights.get(entry.event_type, 0.0)
+            weight = weights.get(entry.event_type, 0.0) * EVIDENCE_FACTOR.get(
+                entry.evidence_level, 0.0
+            )
             if weight <= 0:
                 continue
             distance = abs(entry.recording_ms - anchor_ms)
