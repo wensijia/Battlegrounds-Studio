@@ -61,6 +61,17 @@ class VideoTaskType(StrEnum):
     COVER = "COVER"
 
 
+class RenderOrientation(StrEnum):
+    LANDSCAPE = "LANDSCAPE"
+    PORTRAIT = "PORTRAIT"
+
+
+class VideoQualityStatus(StrEnum):
+    PASS = "PASS"
+    WARN = "WARN"
+    FAIL = "FAIL"
+
+
 class TaskStatus(StrEnum):
     QUEUED = "QUEUED"
     RUNNING = "RUNNING"

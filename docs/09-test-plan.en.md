@@ -19,9 +19,9 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-Latest local results: **61 backend tests passed**, **6 frontend tests passed**,
-ruff clean, mypy clean (65 source files), vue-tsc clean, ESLint clean, production
-build succeeds (72 modules).
+Latest local results: **68 backend tests passed**, **6 frontend tests passed**,
+ruff clean, mypy clean (75 source files), vue-tsc clean, ESLint clean, production
+build succeeds (76 modules).
 
 ## Backend coverage
 
@@ -36,6 +36,7 @@ build succeeds (72 modules).
 | `tests/test_runner_offsets.py` | live-game rewind: `CREATE_GAME` is used when no terminal marker follows, finished games are not replayed |
 | `tests/test_scoring.py` | explainable segment scoring, merge, recording bounds, empty timeline |
 | `tests/test_analysis_api.py` | analyze → timeline/highlights, segment PATCH, idempotent run, forced re-analysis |
+| `tests/test_video.py` | full-match/portrait render, QC, idempotency, retry, raw hash preservation, ASS, 10-source acceptance |
 | `tests/test_auto_analysis.py` | rank-1 completed session triggers `AUTO_FIRST_PLACE` analysis automatically |
 | `tests/test_api.py` (delete/logs) | soft-deleted sessions disappear from lists and 404 by id; `/logs` parses JSON entries and filters by level/keyword |
 

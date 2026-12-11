@@ -40,6 +40,7 @@ SQLite，然后才发布 WebSocket 通知。
 | `app/services/` | 档案、配置、对局、仪表盘、目录统计、分析运行 |
 | `app/agent/` | 采集循环，以及进程、日志和 OBS 适配器 |
 | `app/analysis/` | 时间线映射、事件检测器、评分规则、片段生成 |
+| `app/video/` | 时间线 JSON、模板、ASS 字幕、封面、FFmpeg 渲染、QC、渲染任务队列 |
 | `app/api/` | 路由、依赖、WebSocket 端点 |
 | `app/container.py` | 组合根：设置 → 引擎 → 服务 → 代理 |
 | `app/main.py` | 应用工厂、生命周期、错误信封、SPA 托管 |

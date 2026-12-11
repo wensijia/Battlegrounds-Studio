@@ -6,7 +6,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
-import { ApiError, recordingApi, sessionApi } from '../api'
+import { ApiError, recordingApi, sessionApi, videoApi } from '../api'
 import type { GameEvent, SessionDetail } from '../api/types'
 import { useLabels } from '../i18n/labels'
 import {
@@ -29,6 +29,8 @@ const expanded = ref<string | null>(null)
 const deleting = ref(false)
 const deleteOpen = ref(false)
 const deleteFiles = ref(false)
+const generating = ref(false)
+const renderOrientation = ref<'LANDSCAPE' | 'PORTRAIT'>('LANDSCAPE')
 
 const sessionId = computed(() => String(route.params.id ?? ''))
 const videoSrc = computed(() =>
@@ -90,6 +92,24 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
+async function generateFull(): Promise<void> {
+  if (!detail.value) return
+  generating.value = true
+  error.value = null
+  try {
+    await videoApi.create({
+      session_id: detail.value.id,
+      task_type: 'FULL_MATCH',
+      orientation: renderOrientation.value,
+    })
+    await router.push('/videos')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('detail.generateFailed')
+  } finally {
+    generating.value = false
+  }
+}
+
 onMounted(() => {
   void load()
 })
@@ -111,6 +131,24 @@ onMounted(() => {
         @click="router.push(`/sessions/${sessionId}/analysis`)"
       >
         {{ t('detail.openAnalysis') }}
+      </button>
+      <select
+        v-if="detail?.recording?.status === 'COMPLETED'"
+        v-model="renderOrientation"
+        class="input btn-sm orientation"
+        :aria-label="t('videosView.orientation')"
+      >
+        <option value="LANDSCAPE">{{ t('videosView.landscape') }}</option>
+        <option value="PORTRAIT">{{ t('videosView.portrait') }}</option>
+      </select>
+      <button
+        v-if="detail?.recording?.status === 'COMPLETED'"
+        class="btn"
+        type="button"
+        :disabled="generating"
+        @click="generateFull"
+      >
+        {{ generating ? t('detail.generating') : t('detail.generateFull') }}
       </button>
       <button class="btn" type="button" :disabled="loading" @click="load">
         {{ t('common.refresh') }}
@@ -147,7 +185,11 @@ onMounted(() => {
           <dt>{{ t('common.hero') }}</dt>
           <dd>
             {{ detail.hero_name ?? detail.hero_id ?? t('common.notIdentified') }}
-            <span v-if="detail.hero_name && detail.hero_id" class="faint mono">
+            <span
+              v-if="detail.hero_name && detail.hero_id"
+              class="faint mono hero-id"
+              :title="detail.hero_id"
+            >
               · {{ detail.hero_id }}
             </span>
           </dd>
@@ -321,3 +363,13 @@ onMounted(() => {
     </label>
   </ConfirmDialog>
 </template>
+
+<style scoped>
+.hero-id {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+</style>

@@ -314,3 +314,54 @@ export interface LogsPayload {
   total: number
   truncated: boolean
 }
+
+
+export interface VideoTask {
+  id: string
+  profile_id: string
+  session_id: string
+  task_type: 'FULL_MATCH' | 'SHORT' | 'COVER'
+  status: 'QUEUED' | 'RUNNING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  progress: number
+  progress_message: string | null
+  retry_count: number
+  orientation: 'LANDSCAPE' | 'PORTRAIT'
+  template_version: string
+  highlight_id: string | null
+  timeline_json: Record<string, unknown>
+  params_json: Record<string, unknown>
+  output_path: string | null
+  cancel_requested: boolean
+  error_code: string | null
+  error_message: string | null
+  started_at: string | null
+  completed_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface VideoAsset {
+  id: string
+  profile_id: string
+  session_id: string | null
+  video_task_id: string | null
+  video_type: 'FULL_MATCH' | 'SHORT'
+  file_path: string
+  duration_ms: number | null
+  resolution: string | null
+  file_size: number | null
+  title: string | null
+  description: string | null
+  tags_json: string[]
+  orientation: 'LANDSCAPE' | 'PORTRAIT'
+  cover_path: string | null
+  review_status: string
+  quality_status: string | null
+  quality_report_json: Record<string, unknown>
+  file_exists: boolean
+  cover_exists: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface VideoTaskList { items: VideoTask[]; total: number }

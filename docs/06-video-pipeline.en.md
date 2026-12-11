@@ -11,9 +11,10 @@
 | Mock recording for development | Implemented, explicit only | `BGS_OBS__MODE=mock`, `MockObsClient` |
 | Probe recording metadata | Implemented | `app/agent/media.py:probe_video` via ffprobe |
 | Link recording to session | Implemented | `recording.session_id` unique, UI players |
-| FFmpeg highlight/full-match rendering | **Not implemented** | Phase 3+ |
-| Timeline JSON authoring | **Not implemented** | Phase 3+ |
-| Thumbnails/covers | **Not implemented** | Phase 3+ |
+| FFmpeg highlight/full-match rendering | Implemented | `app/video/ffmpeg.py` |
+| Timeline JSON authoring | Implemented | `app/video/timeline.py`, `templates.py` |
+| Thumbnails/covers | Implemented | `app/video/cover.py` |
+| QC / task queue | Implemented | `app/video/qc.py`, `service.py` |
 | LLM commentary / TTS | **Not implemented** | Later phase |
 
 Do not describe rendered videos, highlight detection, or voice-over as working.
@@ -63,17 +64,30 @@ and are stored under `data/recordings/<session_id>/`.
 Mock mode is not a fallback. It is selected only by configuration, and the UI
 shows a `MOCK` badge so a demo can never be mistaken for a real capture.
 
-## Future rendering design (not built)
+## Video rendering (Phase 4, implemented)
 
-When rendering is implemented, it must follow the project rules:
+- **Timeline**: `TimelineDocument` stores version, template, orientation, source,
+  clips, subtitles and titles. Template version is `phase4-v1`; clip boundaries are
+  millisecond-precise and traceable to highlights/events.
+- **Templates**: full match (whole recording) and highlight short (candidate context).
+  Landscape renders 1920x1080; portrait renders 1080x1920 with a blurred background
+  and centered source.
+- **Subtitles**: ASS cues generated from key events, clipped to the segment, using
+  Microsoft YaHei for Chinese.
+- **Audio**: source audio normalized with `loudnorm`; silent AAC is used when the
+  source has no audio so every output is playable.
+- **Covers**: Pillow renders 1280x720 or 1080x1920 PNG covers with title, hero, rank,
+  duration and an evidence note.
+- **Tasks**: `video_task` persists idempotency key, progress, retry, cancellation and
+  error. A single worker renders; interrupted `RUNNING` tasks recover to `QUEUED`.
+- **Safety**: renders go to `data/run/render/<task_id>` and only `os.replace` into
+  `data/videos` after ffprobe QC. Raw recordings are never modified.
+- **QC**: duration, resolution, video stream, audio stream, size and frame rate; the
+  report is stored in `video_asset.quality_report_json` with `PASS`/`WARN`/`FAIL`.
 
-- Store a render timeline as JSON (source in/out points, overlays, captions).
-- Build FFmpeg argument arrays, never shell-concatenated strings.
-- Run FFmpeg/ffprobe with timeouts and check exit codes.
-- Write generated assets to `data/videos` (never overwrite raw recordings).
-- Validate duration/resolution/codec before marking a task `COMPLETED`.
-- Persist job state in `video_task` with progress, retry count and error details.
-- Use idempotency keys so the same session/type does not render twice.
+Generate a full match from session details or a highlight short from an analysis
+segment; orientation is selectable before rendering. Phase 4 does not include a
+timeline editor, LLM commentary, or TTS.
 
 ## Storage layout
 

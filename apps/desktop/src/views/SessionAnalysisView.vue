@@ -5,7 +5,7 @@ import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
 import EmptyState from '../components/EmptyState.vue'
-import { ApiError, analysisApi, sessionApi } from '../api'
+import { ApiError, videoApi, analysisApi, sessionApi } from '../api'
 import type { Analysis, GameEvent, Highlight, SessionDetail } from '../api/types'
 import { useLabels } from '../i18n/labels'
 import { formatDateTime, formatDuration, formatTime } from '../utils/format'
@@ -21,6 +21,8 @@ const analysis = ref<Analysis | null>(null)
 const timeline = ref<GameEvent[]>([])
 const loading = ref(true)
 const running = ref(false)
+const generating = ref<string | null>(null)
+const shortOrientation = ref<'LANDSCAPE' | 'PORTRAIT'>('LANDSCAPE')
 const savingId = ref<string | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
@@ -109,6 +111,24 @@ async function runAnalysis(): Promise<void> {
     error.value = err instanceof ApiError ? err.message : t('analysisView.runFailed')
   } finally {
     running.value = false
+  }
+}
+
+async function generateShort(segment: Highlight): Promise<void> {
+  generating.value = segment.id
+  error.value = null
+  try {
+    await videoApi.create({
+      session_id: sessionId.value,
+      task_type: 'SHORT',
+      orientation: shortOrientation.value,
+      highlight_id: segment.id,
+    })
+    await router.push('/videos')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('detail.generateFailed')
+  } finally {
+    generating.value = null
   }
 }
 
@@ -295,6 +315,22 @@ onMounted(() => {
                 @click="saveSegment(segment)"
               >
                 {{ t('analysisView.save') }}
+              </button>
+              <select
+                v-model="shortOrientation"
+                class="input btn-sm orientation"
+                :aria-label="t('videosView.orientation')"
+              >
+                <option value="LANDSCAPE">{{ t('videosView.landscape') }}</option>
+                <option value="PORTRAIT">{{ t('videosView.portrait') }}</option>
+              </select>
+              <button
+                class="btn btn-ghost btn-sm"
+                type="button"
+                :disabled="generating === segment.id"
+                @click="generateShort(segment)"
+              >
+                {{ generating === segment.id ? t('detail.generating') : t('detail.generateShort') }}
               </button>
               <button
                 class="btn btn-ghost btn-sm"

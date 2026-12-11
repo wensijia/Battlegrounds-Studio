@@ -119,6 +119,24 @@ profile; cross-profile IDs return 404.
 | --- | --- | --- |
 | GET | `/logs?limit=300&level=ERROR&q=` | tail of the JSON `app.log`; newest first; `level` is `INFO`, `WARNING`, or `ERROR` |
 
+## Videos
+
+| Method | Path | Description |
+| --- | --- | --- |
+| POST | `/videos/tasks` | `{session_id, task_type, orientation, highlight_id?, force?}`; creates an idempotent render task |
+| GET | `/videos/tasks?session_id=` | Active profile task list with progress, status and errors |
+| GET | `/videos/tasks/{id}` | One task |
+| POST | `/videos/tasks/{id}/retry` | Requeue `FAILED`/`CANCELLED`; raw recordings are untouched |
+| POST | `/videos/tasks/{id}/cancel` | Request cancellation of a queued/running task |
+| GET | `/videos/assets?session_id=` | QC-passed output assets |
+| GET | `/videos/assets/{id}` | Asset metadata and quality report |
+| GET | `/videos/assets/{id}/file` | `FileResponse` output file |
+| GET | `/videos/assets/{id}/cover` | Cover PNG |
+
+`task_type` is `FULL_MATCH` or `SHORT`; `orientation` is `LANDSCAPE` or `PORTRAIT`.
+Rendering happens in a temporary directory and only moves into `data/videos` after
+ffprobe quality checks.
+
 ## Recordings
 
 | Method | Path | Notes |

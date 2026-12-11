@@ -34,6 +34,12 @@ export const router = createRouter({
       meta: { title: 'Recordings' },
     },
     {
+      path: '/videos',
+      name: 'videos',
+      component: () => import('./views/VideosView.vue'),
+      meta: { title: 'Videos' },
+    },
+    {
       path: '/profiles',
       name: 'profiles',
       component: () => import('./views/ProfilesView.vue'),

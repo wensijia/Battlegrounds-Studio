@@ -22,6 +22,9 @@ import type {
   RuntimeConfig,
   SessionDetail,
   SessionSummary,
+  VideoAsset,
+  VideoTask,
+  VideoTaskList,
 } from './types'
 
 export const healthApi = {
@@ -135,3 +138,42 @@ export const systemApi = {
 }
 
 export { apiBase, ApiError, wsUrl } from './client'
+
+
+export const videoApi = {
+  create(payload: {
+    session_id: string
+    task_type: 'FULL_MATCH' | 'SHORT'
+    orientation: 'LANDSCAPE' | 'PORTRAIT'
+    highlight_id?: string | null
+    force?: boolean
+  }) {
+    return request<VideoTask>('/videos/tasks', {
+      method: 'POST',
+      body: payload,
+    })
+  },
+  tasks(sessionId?: string) {
+    const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+    return request<VideoTaskList>(`/videos/tasks${query}`)
+  },
+  task(id: string) {
+    return request<VideoTask>(`/videos/tasks/${id}`)
+  },
+  retry(id: string) {
+    return request<VideoTask>(`/videos/tasks/${id}/retry`, { method: 'POST' })
+  },
+  cancel(id: string) {
+    return request<VideoTask>(`/videos/tasks/${id}/cancel`, { method: 'POST' })
+  },
+  assets(sessionId?: string) {
+    const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
+    return request<VideoAsset[]>(`/videos/assets${query}`)
+  },
+  fileUrl(id: string) {
+    return `${apiBase}/videos/assets/${id}/file`
+  },
+  coverUrl(id: string) {
+    return `${apiBase}/videos/assets/${id}/cover`
+  },
+}

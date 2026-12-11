@@ -85,8 +85,14 @@ One row per analysis attempt; `trigger_kind` is `MANUAL` or
 Phase 3 writes candidate ranges to `highlight` (`profile_id`, `start_ms`,
 `end_ms`, `score`, `highlight_type`, `title`, `reason`, `status`, `event_ids_json`,
 `confidence`, `metadata_json`, `edited_at`). Proposals are `PROPOSED`; the editor
-may set `EDITED`, `ACCEPTED` or `REJECTED`. `video_task`, `video_asset` and
-`review_record` remain reserved for later phases.
+may set `EDITED`, `ACCEPTED` or `REJECTED`.
+
+Phase 4 uses `video_task` for render jobs: `task_type` (`FULL_MATCH`/`SHORT`/`COVER`),
+`orientation`, `template_version`, unique `idempotency_key`, `highlight_id`,
+`timeline_json`, `params_json`, `output_path`, `progress`, `progress_message`,
+`retry_count`, `cancel_requested` and error fields. `video_asset` stores the output
+path, duration, resolution, size, cover, orientation, `quality_status` and
+`quality_report_json`. `review_record` remains reserved for publishing approval.
 
 ### `publish_account`, `publish_task`
 

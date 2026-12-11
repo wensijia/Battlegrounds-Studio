@@ -1,0 +1,121 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse
+
+from app.api.deps import ActiveProfileDep, ContainerDep
+from app.core.errors import NotFoundError
+from app.schemas.video import (
+    VideoAssetOut,
+    VideoTaskCreate,
+    VideoTaskList,
+    VideoTaskOut,
+)
+
+router = APIRouter(tags=["videos"])
+
+
+@router.post("/videos/tasks", response_model=VideoTaskOut, status_code=201)
+def create_video_task(
+    payload: VideoTaskCreate,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+) -> VideoTaskOut:
+    task = container.videos.create_task(
+        profile_id=profile.id,
+        session_id=payload.session_id,
+        task_type=payload.task_type,
+        orientation=payload.orientation,
+        highlight_id=payload.highlight_id,
+        force=payload.force,
+    )
+    return VideoTaskOut.model_validate(task)
+
+
+@router.get("/videos/tasks", response_model=VideoTaskList)
+def list_video_tasks(
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+    session_id: str | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> VideoTaskList:
+    tasks = container.videos.list_tasks(profile.id, session_id=session_id, limit=limit)
+    return VideoTaskList(
+        items=[VideoTaskOut.model_validate(task) for task in tasks],
+        total=len(tasks),
+    )
+
+
+@router.get("/videos/tasks/{task_id}", response_model=VideoTaskOut)
+def get_video_task(
+    task_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoTaskOut:
+    return VideoTaskOut.model_validate(container.videos.get_task(profile.id, task_id))
+
+
+@router.post("/videos/tasks/{task_id}/retry", response_model=VideoTaskOut)
+def retry_video_task(
+    task_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoTaskOut:
+    return VideoTaskOut.model_validate(
+        container.videos.retry_task(profile.id, task_id)
+    )
+
+
+@router.post("/videos/tasks/{task_id}/cancel", response_model=VideoTaskOut)
+def cancel_video_task(
+    task_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoTaskOut:
+    return VideoTaskOut.model_validate(
+        container.videos.cancel_task(profile.id, task_id)
+    )
+
+
+@router.get("/videos/assets", response_model=list[VideoAssetOut])
+def list_video_assets(
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+    session_id: str | None = None,
+    limit: int = Query(default=100, ge=1, le=300),
+) -> list[VideoAssetOut]:
+    return [
+        VideoAssetOut.model_validate(asset)
+        for asset in container.videos.list_assets(
+            profile.id, session_id=session_id, limit=limit
+        )
+    ]
+
+
+@router.get("/videos/assets/{asset_id}", response_model=VideoAssetOut)
+def get_video_asset(
+    asset_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoAssetOut:
+    return VideoAssetOut.model_validate(
+        container.videos.get_asset(profile.id, asset_id)
+    )
+
+
+@router.get("/videos/assets/{asset_id}/file")
+def video_asset_file(
+    asset_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> FileResponse:
+    asset = container.videos.get_asset(profile.id, asset_id)
+    path = Path(asset.file_path)
+    if not path.is_file():
+        raise NotFoundError("Video file is missing", code="VIDEO_FILE_MISSING")
+    return FileResponse(path, media_type="video/mp4", filename=path.name)
+
+
+@router.get("/videos/assets/{asset_id}/cover")
+def video_asset_cover(
+    asset_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> FileResponse:
+    asset = container.videos.get_asset(profile.id, asset_id)
+    if not asset.cover_path:
+        raise NotFoundError("Cover is missing", code="COVER_MISSING")
+    path = Path(asset.cover_path)
+    if not path.is_file():
+        raise NotFoundError("Cover is missing", code="COVER_MISSING")
+    return FileResponse(path, media_type="image/png", filename=path.name)

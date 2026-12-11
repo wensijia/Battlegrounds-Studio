@@ -75,12 +75,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             data_root=str(app_settings.data_root),
         )
         started = False
+        await container.videos.start()
         try:
             if app_settings.agent.enabled:
                 await container.agent.start()
                 started = True
             yield
         finally:
+            await container.videos.stop()
             if started:
                 await container.agent.stop()
             container.close()

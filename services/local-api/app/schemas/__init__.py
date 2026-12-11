@@ -78,3 +78,16 @@ __all__ = [
     "SessionSummary",
     "TimelineEventOut",
 ]
+
+from app.schemas.video import (
+    VideoAssetOut as VideoAssetOut,
+)
+from app.schemas.video import (
+    VideoTaskCreate as VideoTaskCreate,
+)
+from app.schemas.video import (
+    VideoTaskList as VideoTaskList,
+)
+from app.schemas.video import (
+    VideoTaskOut as VideoTaskOut,
+)

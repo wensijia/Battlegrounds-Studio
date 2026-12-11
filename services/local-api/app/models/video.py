@@ -60,13 +60,29 @@ class VideoTask(Base, TimestampMixin):
         String(32), default=TaskStatus.QUEUED.value, nullable=False
     )
     progress: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    progress_message: Mapped[str | None] = mapped_column(String(200))
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    orientation: Mapped[str] = mapped_column(String(16), default="LANDSCAPE", nullable=False)
+    template_version: Mapped[str] = mapped_column(
+        String(24), default="phase4-v1", nullable=False
+    )
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), unique=True)
+    highlight_id: Mapped[str | None] = mapped_column(
+        ForeignKey("highlight.id", ondelete="SET NULL")
+    )
+    timeline_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    params_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+    output_path: Mapped[str | None] = mapped_column(Text)
+    cancel_requested: Mapped[bool] = mapped_column(default=False, nullable=False)
     error_code: Mapped[str | None] = mapped_column(String(64))
     error_message: Mapped[str | None] = mapped_column(Text)
     started_at: Mapped[datetime | None] = mapped_column()
     completed_at: Mapped[datetime | None] = mapped_column()
 
-    __table_args__ = (Index("ix_video_task_status_created", "status", "created_at"),)
+    __table_args__ = (
+        Index("ix_video_task_status_created", "status", "created_at"),
+        Index("ix_video_task_session_type", "session_id", "task_type", "orientation"),
+    )
 
 
 class VideoAsset(Base, TimestampMixin):
@@ -92,6 +108,10 @@ class VideoAsset(Base, TimestampMixin):
     title: Mapped[str | None] = mapped_column(String(200))
     description: Mapped[str | None] = mapped_column(Text)
     tags_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
+    orientation: Mapped[str] = mapped_column(String(16), default="LANDSCAPE", nullable=False)
+    quality_report_json: Mapped[dict[str, Any]] = mapped_column(
+        JSON, default=dict, nullable=False
+    )
     cover_path: Mapped[str | None] = mapped_column(Text)
     review_status: Mapped[str] = mapped_column(
         String(32), default=ReviewStatus.DRAFT.value, nullable=False

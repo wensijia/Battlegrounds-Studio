@@ -13,6 +13,7 @@ from app.api import (
     recordings,
     sessions,
     system,
+    videos,
     ws,
 )
 
@@ -27,4 +28,5 @@ api_router.include_router(recordings.router)
 api_router.include_router(analysis.router)
 api_router.include_router(agent.router)
 api_router.include_router(logs.router)
+api_router.include_router(videos.router)
 api_router.include_router(ws.router)

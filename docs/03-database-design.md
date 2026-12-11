@@ -80,8 +80,14 @@ STOPPING → COMPLETED`，其中 `FAILED`、`INTERRUPTED` 和 `UNAVAILABLE` 为�
 阶段 3 会把候选区间写入 `highlight`（`profile_id`、`start_ms`、`end_ms`、`score`、
 `highlight_type`、`title`、`reason`、`status`、`event_ids_json`、`confidence`、
 `metadata_json`、`edited_at`）。候选状态为 `PROPOSED`；编辑者可以设置为 `EDITED`、
-`ACCEPTED` 或 `REJECTED`。`video_task`、`video_asset` 和 `review_record` 留待
-后续阶段使用。
+`ACCEPTED` 或 `REJECTED`。
+
+阶段 4 使用 `video_task` 持久化渲染任务：`task_type`（`FULL_MATCH`/`SHORT`/`COVER`）、
+`orientation`、`template_version`、`idempotency_key`（唯一）、`highlight_id`、
+`timeline_json`、`params_json`、`output_path`、`progress`、`progress_message`、
+`retry_count`、`cancel_requested` 与错误字段。`video_asset` 保存成片文件路径、
+时长、分辨率、大小、封面、画面方向、`quality_status` 与
+`quality_report_json`。`review_record` 仍留待发布审批阶段。
 
 ### `publish_account`、`publish_task`
 

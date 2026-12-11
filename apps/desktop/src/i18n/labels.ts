@@ -14,6 +14,7 @@ type LabelGroup =
   | 'verification'
   | 'theme'
   | 'obsMode'
+  | 'taskStatus'
 
 export function useLabels() {
   const { t, te } = useI18n()
@@ -38,5 +39,6 @@ export function useLabels() {
     logStatus: (value: string | null | undefined) => label('logStatus', value),
     theme: (value: string | null | undefined) => label('theme', value),
     obsMode: (value: string | null | undefined) => label('obsMode', value),
+    taskStatus: (value: string | null | undefined) => label('taskStatus', value),
   }
 }

@@ -21,6 +21,10 @@ the game timeline to the recording. Everything stays on your machine.
   scoring and candidate segments that can be edited, accepted or rejected.
   First-place games are analyzed automatically; every session has a manual
   re-analysis action.
+- **Video production** — renders full matches and highlight shorts with FFmpeg in
+  landscape 1920x1080 or portrait 1080x1920, with ASS subtitles, loudness-normalized
+  audio and covers. Tasks persist with retry/cancel; outputs are QC-checked with
+  ffprobe before being written to `data/videos`.
 - **Profiles** — up to 8 local profiles with isolated sessions and recordings.
 - **Recovery** — restarts mark open sessions/recordings `INTERRUPTED` instead of
   leaving them stuck.
@@ -36,10 +40,9 @@ the game timeline to the recording. Everything stays on your machine.
 - **Mock mode** — explicit `BGS_OBS__MODE=mock` produces real, playable test
   videos for development without OBS.
 
-Not implemented yet: FFmpeg timeline rendering/export, thumbnails, LLM
-commentary, TTS, and publishing. Highlight *candidate* detection is implemented
-but does not cut or render video files. **No platform upload (including
-Bilibili) is supported.**
+Phase 4 implements FFmpeg timeline rendering, full-match/highlight shorts and
+covers. Not implemented yet: LLM commentary, TTS, and publishing. **No platform
+upload (including Bilibili) is supported.**
 
 ## Screens
 
@@ -51,9 +54,13 @@ Bilibili) is supported.**
 | --- | --- |
 | ![Match analysis](docs/images/session-analysis.png) | ![Diagnostics](docs/images/logs.png) |
 
-| Delete confirmation | Recordings |
+| Videos | Recordings |
 | --- | --- |
-| ![Delete confirmation](docs/images/delete-dialog.png) | ![Recordings](docs/images/recordings.png) |
+| ![Videos](docs/images/videos.png) | ![Recordings](docs/images/recordings.png) |
+
+| Delete confirmation | Evidence timeline |
+| --- | --- |
+| ![Delete confirmation](docs/images/delete-dialog.png) | ![Evidence timeline](docs/images/session-analysis-evidence.png) |
 
 ## Quick start (Windows 11)
 

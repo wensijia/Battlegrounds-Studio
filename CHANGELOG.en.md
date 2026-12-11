@@ -5,6 +5,28 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.0] - 2026-12-11
+
+### Added
+
+- Video rendering engine: timeline JSON (`1.0` / template `phase4-v1`), full-match and
+  highlight shorts, landscape 1920x1080 and portrait 1080x1920, ASS subtitles,
+  loudness-normalized audio, and PNG covers.
+- Render task queue: idempotency keys, progress, cancellation, failure retry, startup
+  recovery, temporary-directory rendering, QC before atomic move into `data/videos`;
+  raw recordings stay read-only.
+- Quality report: duration, resolution, video/audio streams, file size and frame rate
+  checks with `PASS` / `WARN` / `FAIL`.
+- `app/video/` modules (timeline, templates, subtitles, cover, ffmpeg, qc, service) and
+  `/api/v1/videos/tasks`, `/api/v1/videos/assets` APIs.
+- Vue video library: playback, covers, quality status, render progress, retry/cancel;
+  generate a full match from a session or a highlight short from an analysis segment.
+
+### Tests
+
+- Added ten-source full-render acceptance, landscape/portrait, subtitles, retry and
+  raw-recording hash preservation tests; 68 backend tests pass.
+
 ## [0.5.0] - 2026-12-11
 
 ### Added

@@ -69,6 +69,12 @@ def main() -> int:
             print("analysis h1:", page.locator("h1").first.inner_text())
             print("segment cards:", page.locator(".segment-card").count())
 
+        page.goto(f"{BASE}/#/videos", wait_until="networkidle")
+        page.wait_for_timeout(700)
+        page.screenshot(path=OUT / "videos.png", full_page=True)
+        print("videos h1:", page.locator("h1").first.inner_text())
+        print("video cards:", page.locator("video").count())
+
         page.goto(f"{BASE}/#/recordings", wait_until="networkidle")
         page.wait_for_timeout(500)
         page.screenshot(path=OUT / "recordings.png", full_page=True)

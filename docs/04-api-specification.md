@@ -115,6 +115,23 @@
 | --- | --- | --- |
 | GET | `/logs?limit=300&level=ERROR&q=` | JSON 格式 `app.log` 的尾部；最新在前；`level` 取值为 `INFO`、`WARNING` 或 `ERROR` |
 
+## 视频
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/videos/tasks` | `{session_id, task_type, orientation, highlight_id?, force?}`；幂等创建渲染任务 |
+| GET | `/videos/tasks?session_id=` | 当前档案的任务列表；包含进度、状态与错误 |
+| GET | `/videos/tasks/{id}` | 单个任务 |
+| POST | `/videos/tasks/{id}/retry` | 将 `FAILED`/`CANCELLED` 重新排队；不修改原始录像 |
+| POST | `/videos/tasks/{id}/cancel` | 请求取消排队/运行中的任务 |
+| GET | `/videos/assets?session_id=` | 已通过 QC 的成片 |
+| GET | `/videos/assets/{id}` | 成片元数据与质量报告 |
+| GET | `/videos/assets/{id}/file` | `FileResponse` 成片文件 |
+| GET | `/videos/assets/{id}/cover` | 封面 PNG |
+
+`task_type` 为 `FULL_MATCH` 或 `SHORT`；`orientation` 为 `LANDSCAPE` 或 `PORTRAIT`。
+渲染在临时目录进行，通过 ffprobe 质量检查后才移动到 `data/videos`。
+
 ## 录像
 
 | 方法 | 路径 | 说明 |
