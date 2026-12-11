@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.3.3 · 仅本地',
+    version: 'v0.3.4 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',
@@ -294,6 +294,8 @@ export default {
     runFailed: '分析失败。',
     rerunStarted: '分析已完成。',
     keyEvent: '关键',
+    snapshot: '重连快照',
+    snapshotHelp: '重连后的全量状态快照，时钟会聚集，不计入高光评分。',
     turn: '第 {turn} 回合',
     eventCount: '{count} 个事件',
   },

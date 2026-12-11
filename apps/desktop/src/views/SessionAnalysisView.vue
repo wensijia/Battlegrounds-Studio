@@ -324,6 +324,13 @@ onMounted(() => {
               <span v-if="event.is_key" class="pill pill-warn" style="margin-left: 8px">
                 {{ t('analysisView.keyEvent') }}
               </span>
+              <span
+                v-if="event.payload?.snapshot === true"
+                class="pill pill-neutral snapshot-pill"
+                :title="t('analysisView.snapshotHelp')"
+              >
+                {{ t('analysisView.snapshot') }}
+              </span>
               <small class="faint" style="display: block">
                 {{ formatTime(event.event_time) }} · {{ Math.round(event.confidence * 100) }}%
               </small>
@@ -343,5 +350,9 @@ onMounted(() => {
 .timeline-dot-key {
   background: var(--accent);
   box-shadow: 0 0 0 3px rgba(230, 168, 71, 0.18);
+}
+
+.snapshot-pill {
+  margin-left: 8px;
 }
 </style>

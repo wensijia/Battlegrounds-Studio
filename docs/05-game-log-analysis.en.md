@@ -92,7 +92,7 @@ continues where it stopped.
 
 ## Parser contract
 
-`PowerLogParser.version = "power-log/1.1"`. Each `ParsedEvent` carries an event
+`PowerLogParser.version = "power-log/1.2"`. Each `ParsedEvent` carries an event
 type, a payload, a confidence, and optionally the raw line. Only stable markers
 are interpreted:
 
@@ -118,6 +118,13 @@ Rules:
 
 - Lines containing `PowerTaskList.DebugPrintPower()` are ignored because the log
   repeats each GameState line in that task-list stream.
+- The local seat is identified from `Player ... GameAccountId=[hi=… lo=…]`
+  (bot accounts use `hi=0 lo=0`). Only the local player's hero, purchases, and
+  damage are recorded; `PlayerID=1` is no longer assumed.
+- A second `CREATE_GAME` while a game is active is a reconnect: it does not open
+  a new session. Events during the snapshot carry `snapshot=true` and confidence
+  at most 0.4 until the next `BLOCK_START`; they are excluded from highlight
+  scoring.
 - `TB_BaconShop_DragBuy_Spell` is not counted as a normal purchase; it is a
   hero-power/spell variant that can target other players' minions.
 - `TB_BaconShop_HERO_PH` placeholder heroes are ignored.
@@ -153,9 +160,10 @@ for shared machines. Never publish raw logs.
 
 ## Known limits
 
-- The parser understands lifecycle markers, not full board state, minions, or
-  MMR. Those require a richer protocol implementation and validation against many
-  game builds.
+- The parser understands lifecycle markers, shop purchases/sells/rerolls, local
+  hero damage, and final placement. It does not reconstruct full board state,
+  minion stats, combat win/loss, rewards, or MMR; those need a richer protocol
+  implementation and validation against many game builds.
 - Hearthstone log format is not a stable public API; patterns can change between
   builds. The version string exists so future parsers can coexist.
 - `Power.log` can be large during a long session (tens of MB). The tailer is

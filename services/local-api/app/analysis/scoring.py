@@ -102,7 +102,12 @@ def score_timeline(
 
     last_ms = max((entry.recording_ms for entry in timeline), default=0)
     effective_duration = duration_ms if duration_ms > 0 else max(last_ms + after, min_duration)
-    anchors = [entry for entry in timeline if weights.get(entry.event_type, 0.0) > 0]
+    anchors = [
+        entry
+        for entry in timeline
+        if weights.get(entry.event_type, 0.0) > 0
+        and entry.payload.get("snapshot") is not True
+    ]
     candidates: list[SegmentCandidate] = []
     for anchor in anchors:
         anchor_ms = anchor.recording_ms
@@ -111,6 +116,8 @@ def score_timeline(
         event_ids: list[str] = []
         close = 0
         for entry in timeline:
+            if entry.payload.get("snapshot") is True:
+                continue
             weight = weights.get(entry.event_type, 0.0)
             if weight <= 0:
                 continue

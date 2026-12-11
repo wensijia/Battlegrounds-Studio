@@ -12,6 +12,11 @@ _TAG_CHANGE_RE = re.compile(r"TAG_CHANGE Entity=(.+?)\s+tag=([A-Z_]+)\s+value=(\
 _BLOCK_START_RE = re.compile(r"BLOCK_START\b.*?BlockType=([A-Z_]+)")
 _BLOCK_CARD_RE = re.compile(r"\bcardId=([A-Za-z0-9_]+)")
 _PLAYER_RE = re.compile(r"Player EntityID=\d+\s+PlayerID=(\d+).*?CardID=([A-Za-z0-9_]+)")
+_PLAYER_LINE_RE = re.compile(
+    r"Player EntityID=(\d+)\s+PlayerID=(\d+).*?GameAccountId=\[hi=(\d+)\s+lo=(\d+)\]"
+)
+_TIMESTAMP_TOKEN_RE = re.compile(r"^[DWEI]\s+([0-9:.]+)")
+_DEBUG_PLAYER_RE = re.compile(r"DebugPrintGame\(\) - PlayerID=(\d+), PlayerName=(.+)$")
 _FULL_ENTITY_CREATE_RE = re.compile(r"FULL_ENTITY - Creating ID=(\d+) CardID=([A-Za-z0-9_]+)")
 _FULL_ENTITY_UPDATE_RE = re.compile(
     r"FULL_ENTITY - Updating \[entityName=(.+?) id=(\d+).*?cardId=([A-Za-z0-9_]+)"
@@ -53,7 +58,7 @@ class PowerLogParser:
     lines are ignored instead of guessing game facts.
     """
 
-    version = "power-log/1.1"
+    version = "power-log/1.2"
 
     def __init__(self) -> None:
         self.active = False
@@ -72,6 +77,12 @@ class PowerLogParser:
         self.cards: dict[int, str] = {}
         self.names: dict[int, str] = {}
         self.players: dict[int, int] = {}
+        self.local_player_id: int | None = None
+        self.local_player_entity: int | None = None
+        self.player_names: dict[int, str] = {}
+        self.player_ids_by_name: dict[str, int] = {}
+        self.snapshot_active = False
+        self.snapshot_token: str | None = None
         self.block_depth = 0
         self.action: dict[str, object] | None = None
         self.action_depth = 0
@@ -93,6 +104,12 @@ class PowerLogParser:
         self.cards.clear()
         self.names.clear()
         self.players.clear()
+        self.local_player_id = None
+        self.local_player_entity = None
+        self.player_names.clear()
+        self.player_ids_by_name.clear()
+        self.snapshot_active = False
+        self.snapshot_token = None
         self.block_depth = 0
         self.action = None
         self.action_depth = 0
@@ -109,6 +126,8 @@ class PowerLogParser:
             return []
         if self.ended and "CREATE_GAME" not in stripped:
             return []
+        if self.snapshot_active and "BLOCK_START" in stripped:
+            self.snapshot_active = False
         events: list[ParsedEvent] = []
         event_time = self._event_time(stripped, current)
         info = self._entity_info(stripped)
@@ -125,6 +144,12 @@ class PowerLogParser:
                         raw_line=stripped,
                     )
                 )
+            elif not self.snapshot_active:
+                # Reconnect writes another CREATE_GAME followed by a full
+                # state dump. Keep the session, but tag the snapshot so the
+                # analyzer can discount it.
+                self.snapshot_active = True
+                self.snapshot_token = self._timestamp_token(stripped)
             return events
 
         if not self.active:
@@ -156,19 +181,36 @@ class PowerLogParser:
 
         if info:
             self._remember(info)
-            if (
-                info.player == 1
-                and info.card_id
-                and self._is_hero_card(info.card_id)
-                and self.local_hero_entity is None
-            ):
-                self.local_hero_entity = info.entity_id
+
+        game_player = _DEBUG_PLAYER_RE.search(stripped)
+        if game_player:
+            player_id = int(game_player.group(1))
+            player_name = game_player.group(2).strip()
+            self.player_names[player_id] = player_name
+            self.player_ids_by_name[player_name] = player_id
+
+        player_line = _PLAYER_LINE_RE.search(stripped)
+        if player_line:
+            entity_id = int(player_line.group(1))
+            player_id = int(player_line.group(2))
+            account_hi = int(player_line.group(3))
+            account_lo = int(player_line.group(4))
+            self.players[entity_id] = player_id
+            if self.local_player_id is None and (account_hi > 0 or account_lo > 0):
+                self.local_player_id = player_id
+                self.local_player_entity = entity_id
 
         player_match = _PLAYER_RE.search(stripped)
         if player_match and not self.hero_identified:
             player_id = int(player_match.group(1))
             card_id = player_match.group(2)
-            if "HERO" in card_id.upper() and player_id not in self.hero_by_player:
+            if self.local_player_id is None:
+                self.local_player_id = 1
+            if (
+                player_id == self.local_player_id
+                and "HERO" in card_id.upper()
+                and player_id not in self.hero_by_player
+            ):
                 self.hero_by_player[player_id] = card_id
                 self.hero_identified = True
                 events.append(
@@ -217,15 +259,35 @@ class PowerLogParser:
                     hero_entity = int(value)
                 except ValueError:
                     hero_entity = -1
-                card_id = self.hero_cards.get(hero_entity)
-                if card_id:
+                card_id = self.cards.get(hero_entity) or self.hero_cards.get(hero_entity)
+                if card_id and card_id.upper() == _PLACEHOLDER_HERO:
+                    card_id = None
+                player_entity = info.entity_id if info else None
+                hero_player_id: int | None = (
+                    self.players.get(player_entity) if player_entity is not None else None
+                )
+                if hero_player_id is None and entity in self.player_ids_by_name:
+                    hero_player_id = self.player_ids_by_name[entity]
+                is_local = (
+                    self.local_player_id is None
+                    or hero_player_id == self.local_player_id
+                )
+                if (
+                    player_entity is not None
+                    and self.local_player_entity is not None
+                    and player_entity != self.local_player_entity
+                ):
+                    is_local = False
+                if card_id and is_local:
                     self.hero_identified = True
+                    self.local_hero_entity = hero_entity
                     events.append(
                         ParsedEvent(
                             GameEventType.HERO_IDENTIFIED,
                             {
                                 "hero_card_id": card_id,
-                                "hero_name": self.hero_names.get(hero_entity),
+                                "hero_name": self.names.get(hero_entity)
+                                or self.hero_names.get(hero_entity),
                                 "event_time": event_time.isoformat(),
                             },
                             0.7,
@@ -302,24 +364,13 @@ class PowerLogParser:
                     player_id = -1
                 if player_id > 0:
                     self.players[info.entity_id] = player_id
-                if player_id == 1:
-                    self._emit_placement(info.entity_id, event_time, stripped, events)
             elif tag == "PLAYSTATE" and value in _TERMINAL_PLAYSTATE:
                 if not self.ended:
-                    if value == "WON" and not self.result_emitted:
-                        events.append(
-                            ParsedEvent(
-                                GameEventType.PLAYER_RESULT,
-                                {
-                                    "rank": 1,
-                                    "result": value,
-                                    "event_time": event_time.isoformat(),
-                                },
-                                0.85,
-                                raw_line=stripped,
-                            )
-                        )
-                        self.result_emitted = True
+                    rank = self._final_rank()
+                    if rank is None and value == "WON":
+                        rank = 1
+                    if rank is not None:
+                        self._emit_result(rank, event_time, stripped, events)
                     self.ended = True
                     self.active = False
                     events.append(
@@ -335,6 +386,9 @@ class PowerLogParser:
                         )
                     )
             elif tag == "STATE" and value == "COMPLETE" and not self.ended:
+                rank = self._final_rank()
+                if rank is not None:
+                    self._emit_result(rank, event_time, stripped, events)
                 self.ended = True
                 self.active = False
                 events.append(
@@ -354,7 +408,7 @@ class PowerLogParser:
             if self.action is not None and self.block_depth < self.action_depth:
                 self.action = None
 
-        return events
+        return self._mark_snapshot(events)
 
     def _start_action(
         self,
@@ -420,7 +474,14 @@ class PowerLogParser:
         if tag != "ZONE":
             return
         kind = action.get("kind")
-        if kind == "BUY" and value == "HAND" and action.get("controller") in {1, None}:
+        if (
+            kind == "BUY"
+            and value == "HAND"
+            and (
+                action.get("controller") == self._seat()
+                or (action.get("controller") is None and self.local_player_id is None)
+            )
+        ):
             events.append(
                 ParsedEvent(
                     GameEventType.MINION_PURCHASED,
@@ -463,10 +524,14 @@ class PowerLogParser:
     ) -> None:
         if info is None:
             return
-        if info.entity_id != self.local_hero_entity:
+        if self.local_hero_entity is None:
+            if self.local_player_id is not None:
+                return
             if info.player != 1 or not info.card_id or not self._is_hero_card(info.card_id):
                 return
             self.local_hero_entity = info.entity_id
+        elif info.entity_id != self.local_hero_entity:
+            return
         try:
             damage = int(value)
         except ValueError:
@@ -508,20 +573,24 @@ class PowerLogParser:
         if rank <= 0:
             return
         self.placements[info.entity_id] = rank
-        if info.player == 1 or self.players.get(info.entity_id) == 1:
-            self._emit_placement(info.entity_id, event_time, raw_line, events)
 
-    def _emit_placement(
+    def _final_rank(self) -> int | None:
+        seat = self._seat()
+        for entity_id, rank in self.placements.items():
+            if entity_id in (self.local_hero_entity, self.local_player_entity):
+                return rank
+            if self.players.get(entity_id) == seat:
+                return rank
+        return None
+
+    def _emit_result(
         self,
-        entity_id: int,
+        rank: int,
         event_time: datetime,
         raw_line: str,
         events: list[ParsedEvent],
     ) -> None:
         if self.result_emitted:
-            return
-        rank = self.placements.get(entity_id)
-        if rank is None:
             return
         self.result_emitted = True
         events.append(
@@ -535,6 +604,26 @@ class PowerLogParser:
                 raw_line=raw_line,
             )
         )
+
+    def _seat(self) -> int:
+        return self.local_player_id if self.local_player_id is not None else 1
+
+    def _mark_snapshot(self, events: list[ParsedEvent]) -> list[ParsedEvent]:
+        if not self.snapshot_active:
+            return events
+        marked: list[ParsedEvent] = []
+        for event in events:
+            payload = dict(event.payload)
+            payload["snapshot"] = True
+            marked.append(
+                ParsedEvent(
+                    event.event_type,
+                    payload,
+                    min(event.confidence, 0.4),
+                    event.raw_line,
+                )
+            )
+        return marked
 
     def _remember(self, info: EntityInfo) -> None:
         if info.card_id:
@@ -558,6 +647,11 @@ class PowerLogParser:
             name=name_match.group(1).strip() if name_match else None,
             player=int(player_match.group(1)) if player_match else None,
         )
+
+    @staticmethod
+    def _timestamp_token(line: str) -> str | None:
+        match = _TIMESTAMP_TOKEN_RE.match(line)
+        return match.group(1) if match else None
 
     @staticmethod
     def _is_hero_card(card_id: str) -> bool:

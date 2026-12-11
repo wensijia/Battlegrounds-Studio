@@ -157,8 +157,12 @@ def test_parser_buffers_placement_until_local_player_is_known() -> None:
     parser.feed("CREATE_GAME")
     placement = parser.feed("TAG_CHANGE Entity=33492 tag=PLAYER_LEADERBOARD_PLACE value=2")
     assert placement == []
-    result = parser.feed("TAG_CHANGE Entity=33492 tag=PLAYER_ID value=1")
-    assert [event.event_type for event in result] == [GameEventType.PLAYER_RESULT]
+    parser.feed("TAG_CHANGE Entity=33492 tag=PLAYER_ID value=1")
+    result = parser.feed("TAG_CHANGE Entity=GameEntity tag=STATE value=COMPLETE")
+    assert [event.event_type for event in result] == [
+        GameEventType.PLAYER_RESULT,
+        GameEventType.GAME_ENDED,
+    ]
     assert result[0].payload["rank"] == 2
 
 
@@ -194,3 +198,102 @@ def test_parser_resets_for_next_game() -> None:
     events = parser.feed("CREATE_GAME")
     assert [event.event_type for event in events] == [GameEventType.GAME_STARTED]
     assert parser.turn is None
+
+
+def test_parser_uses_account_id_to_find_local_seat_and_hero() -> None:
+    parser = PowerLogParser()
+    parser.feed("CREATE_GAME")
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintGame() - "
+        "PlayerID=7, PlayerName=Alice#1234"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "Player EntityID=20 PlayerID=7 "
+        "GameAccountId=[hi=144115211015832391 lo=61456181]"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Creating ID=104 CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    parser.feed(
+        "D 11:45:49.1118657 GameState.DebugPrintPower() - "
+        "FULL_ENTITY - Updating [entityName=挂机的阿凯 id=104 zone=HAND zonePos=1 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] "
+        "CardID=TB_BaconShop_HERO_16_SKIN_I"
+    )
+    events = parser.feed(
+        "D 11:46:33.7307877 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=Alice#1234 tag=HERO_ENTITY value=104"
+    )
+    assert [event.event_type for event in events] == [GameEventType.HERO_IDENTIFIED]
+    assert events[0].payload["hero_name"] == "挂机的阿凯"
+    assert events[0].payload["hero_card_id"] == "TB_BaconShop_HERO_16_SKIN_I"
+    assert parser.local_player_id == 7
+    assert parser.local_hero_entity == 104
+
+    parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "BLOCK_START BlockType=PLAY Entity=[entityName=拖动购买 id=900 zone=PLAY "
+        "zonePos=0 cardId=TB_BaconShop_DragBuy player=7] EffectCardId="
+    )
+    parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=拖动购买 id=900 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_DragBuy player=7] tag=CARD_TARGET value=30176"
+    )
+    parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "BLOCK_START BlockType=POWER Entity=[id=900]"
+    )
+    parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=复活的骑兵 id=30176 zone=PLAY zonePos=4 "
+        "cardId=BG25_001 player=7] tag=CONTROLLER value=7"
+    )
+    bought = parser.feed(
+        "D 11:47:00.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=复活的骑兵 id=30176 zone=PLAY zonePos=4 "
+        "cardId=BG25_001 player=7] tag=ZONE value=HAND"
+    )
+    assert [event.event_type for event in bought] == [GameEventType.MINION_PURCHASED]
+
+    damaged = parser.feed(
+        "D 11:48:00.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=[entityName=挂机的阿凯 id=104 zone=PLAY zonePos=0 "
+        "cardId=TB_BaconShop_HERO_16_SKIN_I player=7] tag=DAMAGE value=5"
+    )
+    assert [event.event_type for event in damaged] == [GameEventType.HERO_DAMAGED]
+    assert damaged[0].payload["delta"] == 5
+
+
+def test_parser_marks_reconnect_snapshot_until_next_action() -> None:
+    parser = PowerLogParser()
+    parser.feed("D 11:00:00.0000000 GameState.DebugPrintPower() - CREATE_GAME")
+    parser.feed(
+        "D 11:00:01.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=TURN value=1"
+    )
+    assert (
+        parser.feed(
+            "D 11:05:00.0000000 GameState.DebugPrintPower() - CREATE_GAME"
+        )
+        == []
+    )
+    snapshot = parser.feed(
+        "D 11:05:00.5000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=STEP value=MAIN_ACTION"
+    )
+    assert snapshot
+    assert all(event.payload.get("snapshot") is True for event in snapshot)
+    assert all(event.confidence <= 0.4 for event in snapshot)
+    parser.feed(
+        "D 11:05:01.0000000 GameState.DebugPrintPower() - "
+        "BLOCK_START BlockType=PLAY Entity=[id=1]"
+    )
+    live = parser.feed(
+        "D 11:05:02.0000000 GameState.DebugPrintPower() - "
+        "TAG_CHANGE Entity=GameEntity tag=TURN value=2"
+    )
+    assert live
+    assert not any(event.payload.get("snapshot") for event in live)

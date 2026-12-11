@@ -53,3 +53,12 @@ def test_scoring_never_exceeds_recording_bounds() -> None:
 def test_scoring_returns_empty_for_no_key_events() -> None:
     timeline = [_entry("1", "GAME_STARTED", 100, turn=1)]
     assert score_timeline(timeline, default_rules(), 10_000) == []
+
+
+def test_scoring_ignores_reconnect_snapshot_events() -> None:
+    timeline = [
+        _entry("1", "COMBAT_STARTED", 20_000, turn=8, snapshot=True),
+        _entry("2", "HERO_DAMAGED", 21_000, turn=8, delta=20, snapshot=True),
+        _entry("3", "COMBAT_ENDED", 24_000, turn=8, snapshot=True),
+    ]
+    assert score_timeline(timeline, default_rules(), 60_000) == []

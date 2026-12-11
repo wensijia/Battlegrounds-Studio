@@ -19,7 +19,7 @@ pnpm --dir apps\desktop test
 pnpm --dir apps\desktop build
 ```
 
-最近一次本地结果：**47 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
+最近一次本地结果：**50 个后端测试通过**、**6 个前端测试通过**，ruff 无告警，
 mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生产构建成功
 （72 个模块）。
 
@@ -28,13 +28,13 @@ mypy 无告警（65 个源文件），vue-tsc 无告警，ESLint 无告警，生
 | 文件 | 验证内容 |
 | --- | --- |
 | `tests/test_api.py` | 健康检查 + 请求 ID、错误封装、预置档案、档案 CRUD/重复/空名、通过 `X-Total-Count` 验证按档案隔离对局、配置 PATCH、非法日志目录被拒、仪表盘警告、目录列表 |
-| `tests/test_parser.py` | 完整事件生命周期、每个事件都带日志时间戳、对局前的日志行被忽略、重复 `GAME_ENDED` 被抑制、对局之间的解析器重置 |
+| `tests/test_parser.py` | 完整事件生命周期、每个事件都带日志时间戳、对局前的日志行被忽略、重复 `GAME_ENDED` 被抑制、对局之间的解析器重置、按 `GameAccountId` 识别本地席位、重连快照标记 |
 | `tests/test_tailer.py` | 追加 + 半行缓冲、文件缺失、截断/轮转、按最大字节分块 |
 | `tests/test_models.py` | 不带显式 `created_at` 插入 `game_event`（回归测试） |
 | `tests/test_obs_recorder.py` | OBS 收尾竞态：ffprobe 轮询会等到文件稳定且可播放后，才将录像标记为完成 |
 | `tests/test_log_discovery.py` | `Power.log` 尚不存在时也会监视带时间戳的启动目录；包含该日志的目录优先；直接布局不会被误认为对局目录 |
 | `tests/test_runner_offsets.py` | 进行中对局回退：后续没有终止标记时使用 `CREATE_GAME`；已结束的对局不会重放 |
-| `tests/test_scoring.py` | 可解释的片段评分、合并、录像边界、空时间线 |
+| `tests/test_scoring.py` | 可解释的片段评分、合并、录像边界、空时间线、重连快照不参与评分 |
 | `tests/test_analysis_api.py` | 分析 → 时间线/高光片段、片段 PATCH、幂等运行、强制重新分析 |
 | `tests/test_auto_analysis.py` | 获得第一名的已完成对局会自动触发 `AUTO_FIRST_PLACE` 分析 |
 | `tests/test_api.py`（删除/日志） | 软删除的对局会从列表中消失，按 ID 访问返回 404；`/logs` 解析 JSON 条目并按级别/关键字过滤 |

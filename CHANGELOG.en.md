@@ -5,6 +5,24 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.4] - 2026-12-11
+
+### Fixed
+
+- Detect the local player seat from `GameAccountId` instead of hard-coding
+  `PlayerID=1`; fixes missing or wrong hero, purchase, and damage events in
+  lobbies where the local player is not seat 1.
+- A reconnect's new `CREATE_GAME` now starts a "reconnect snapshot". Events
+  emitted during the snapshot get lower confidence and are excluded from
+  highlight scoring, so the reconnect burst cannot inflate a segment score.
+- Parser version raised to `power-log/1.2`; added regression tests for seat
+  detection and snapshot marking.
+
+### UI
+
+- The analysis timeline labels "reconnect snapshot" events and explains that
+  they are excluded from scoring.
+
 ## [0.3.3] - 2026-12-11
 
 ### Fixed

@@ -16,6 +16,8 @@ KEY_EVENT_TYPES = {
 
 
 def is_key_event(event_type: str, payload: dict[str, object]) -> bool:
+    if payload.get("snapshot") is True:
+        return False
     if event_type in KEY_EVENT_TYPES:
         if event_type == GameEventType.HERO_DAMAGED.value:
             delta = payload.get("delta")

@@ -78,7 +78,7 @@ Verbose=true
 
 ## 解析器契约
 
-`PowerLogParser.version = "power-log/1.1"`。每个 `ParsedEvent` 携带事件类型、载荷、
+`PowerLogParser.version = "power-log/1.2"`。每个 `ParsedEvent` 携带事件类型、载荷、
 置信度，以及可选的原始行。只解释稳定的标记：
 
 | 触发条件 | 事件 | 置信度 |
@@ -103,6 +103,11 @@ Verbose=true
 
 - 包含 `PowerTaskList.DebugPrintPower()` 的行会被忽略，因为日志会在该任务列表流中
   重复每一行 GameState。
+- 本地席位通过 `Player ... GameAccountId=[hi=… lo=…]` 识别（机器人账户为 `hi=0 lo=0`）；
+  只有本地玩家的英雄、购买和受伤会被记录，不再假设 `PlayerID=1`。
+- 对局进行中再次出现 `CREATE_GAME` 视为重连：不会新建对局，快照期间的事件会带
+  `snapshot=true`、置信度不高于 0.4，并在下一个 `BLOCK_START` 恢复；这些事件不会进入
+  高光评分。
 - `TB_BaconShop_DragBuy_Spell` 不计为普通购买；它是英雄技能/法术变体，可以指定其他
   玩家的随从为目标。
 - `TB_BaconShop_HERO_PH` 占位英雄会被忽略。
@@ -135,8 +140,9 @@ Verbose=true
 
 ## 已知限制
 
-- 解析器只理解生命周期标记，不理解完整棋盘状态、随从或 MMR。这些需要更丰富的协议
-  实现，并针对大量游戏版本进行验证。
+- 解析器理解生命周期标记、酒馆购买/出售/刷新、本地英雄受伤和最终排名，但不会重建
+  完整棋盘状态、随从属性、战斗胜负、奖励或 MMR；这些需要更丰富的协议实现，并针对
+  大量游戏版本进行验证。
 - 炉石传说日志格式不是稳定的公共 API；匹配模式可能在不同版本间变化。版本字符串的
   存在是为了让未来的解析器可以共存。
 - 在长时间对局中，`Power.log` 可能很大（数十 MB）。尾部读取器是增量的，但完整重放
