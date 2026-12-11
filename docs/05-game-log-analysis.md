@@ -60,7 +60,8 @@ Verbose=true
 监视最新的带时间戳文件夹，并在游戏开始写入后的一个轮询周期（0.5 秒）内完成接入。
 如果应用在进行中的游戏期间重启，尾部读取器会从已存储的偏移量回退到当前游戏的
 `CREATE_GAME` 行，而不是静默地从 EOF 开始；已结束的游戏（最后一个 `CREATE_GAME`
-之后出现终止性的 `PLAYSTATE`/`STATE` 标记）仍会被跳过。
+之后出现终止性的 `PLAYSTATE`/`STATE` 标记）仍会被跳过。重放定位只认 GameState 流中的
+`CREATE_GAME`；`PowerTaskList` 流中的重复行不会被当作对局起点。
 
 ## 增量读取
 

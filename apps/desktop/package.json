@@ -1,7 +1,7 @@
 {
   "name": "battlegrounds-studio-desktop",
   "private": true,
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "description": "Battlegrounds Studio desktop UI (Vue 3 + TypeScript + Tauri 2 shell)",
   "scripts": {

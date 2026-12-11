@@ -70,7 +70,9 @@ absent, and attaches within one poll (0.5 s) when the game starts writing.
 If the app is restarted during a live game, the tailer rewinds from its stored
 offset to the current game's `CREATE_GAME` line instead of silently starting at
 EOF; a finished game (terminal `PLAYSTATE`/`STATE` marker after the last
-`CREATE_GAME`) is still skipped.
+`CREATE_GAME`) is still skipped. Replay anchoring only accepts `CREATE_GAME`
+from the GameState stream; the duplicate line in the `PowerTaskList` stream is
+never used as a game start.
 
 ## Incremental reading
 

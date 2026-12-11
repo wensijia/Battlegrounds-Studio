@@ -87,3 +87,26 @@ def test_late_attach_rewinds_to_live_game(
 
     assert agent._tailer is not None
     assert agent._tailer.offset == 0
+
+
+def test_power_tasklist_create_game_does_not_hide_gamestate(tmp_path: Path) -> None:
+    path = tmp_path / "Power.log"
+    game_state = "D 12:45:49 GameState.DebugPrintPower() - CREATE_GAME"
+    _write(
+        path,
+        [
+            "D 12:45:49 PowerTaskList.DebugPrintPower() -     CREATE_GAME",
+            game_state,
+            "D 12:45:50 GameState.DebugPrintPower() - TAG_CHANGE tag=TURN value=1",
+        ],
+    )
+
+    offset = live_game_offset(path)
+    assert offset == path.read_bytes().index(game_state.encode("utf-8"))
+
+
+def test_power_tasklist_only_create_game_is_not_live(tmp_path: Path) -> None:
+    path = tmp_path / "Power.log"
+    _write(path, ["D 12:45:49 PowerTaskList.DebugPrintPower() -     CREATE_GAME"])
+
+    assert live_game_offset(path) is None

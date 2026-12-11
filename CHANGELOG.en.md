@@ -5,6 +5,17 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.3] - 2026-12-11
+
+### Fixed
+
+- Live-game replay now only accepts `CREATE_GAME` from the GameState stream and
+  ignores the duplicate line in the `PowerTaskList` stream. This fixes the agent
+  repeatedly rewinding without creating a session or starting OBS after a game
+  had already begun.
+- Added two regression tests for the duplicate `CREATE_GAME` and task-list-only
+  cases.
+
 ## [0.3.2] - 2026-12-11
 
 ### Added

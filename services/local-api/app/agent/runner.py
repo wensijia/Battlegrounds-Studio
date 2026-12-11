@@ -66,6 +66,11 @@ def live_game_offset(path: Path) -> int | None:
     end = -1
     offset = 0
     for line in data.splitlines(keepends=True):
+        # PowerTaskList duplicates every GameState line and the parser ignores
+        # that stream, so a CREATE_GAME seen only there cannot start a session.
+        if b"PowerTaskList.DebugPrintPower()" in line:
+            offset += len(line)
+            continue
         if b"CREATE_GAME" in line:
             start = offset
         terminal_playstate = b"tag=PLAYSTATE" in line and (
