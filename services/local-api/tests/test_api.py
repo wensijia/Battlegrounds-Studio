@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from app.models import GameSession
+from app.models import GameSession, Recording
 from app.models.base import utcnow
 from fastapi.testclient import TestClient
 
@@ -168,9 +168,37 @@ def test_delete_session_hides_it_without_touching_files(client: TestClient) -> N
 
     deleted = client.delete(f"/api/v1/sessions/{session_id}")
     assert deleted.status_code == 200
+    assert deleted.json()["files_deleted"] == 0
     assert client.get(f"/api/v1/sessions/{session_id}").status_code == 404
     assert client.get("/api/v1/sessions").headers["X-Total-Count"] == "0"
     assert client.delete(f"/api/v1/sessions/{session_id}").status_code == 404
+
+
+def test_delete_session_can_remove_recording_file(client: TestClient, tmp_path) -> None:
+    container = client.app.state.container
+    profile = client.get("/api/v1/profiles").json()["active_profile_id"]
+    video = tmp_path / "recording.mkv"
+    video.write_bytes(b"video")
+    with container.session_factory() as session:
+        row = GameSession(profile_id=profile, started_at=utcnow())
+        session.add(row)
+        session.flush()
+        session.add(
+            Recording(
+                profile_id=profile,
+                session_id=row.id,
+                output_path=str(video),
+                source="OBS",
+                status="COMPLETED",
+            )
+        )
+        session.commit()
+        session_id = row.id
+
+    deleted = client.delete(f"/api/v1/sessions/{session_id}?delete_files=true")
+    assert deleted.status_code == 200
+    assert deleted.json()["files_deleted"] == 1
+    assert not video.exists()
 
 
 def test_logs_endpoint_parses_and_filters(client: TestClient) -> None:

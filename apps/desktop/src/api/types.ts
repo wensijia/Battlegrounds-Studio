@@ -141,6 +141,12 @@ export interface Recording {
   error_message: string | null
 }
 
+export interface DeleteSessionResult {
+  message: string
+  files_deleted: number
+  file_errors: string[]
+}
+
 export interface SessionDetail extends SessionSummary {
   recording: Recording | null
   event_counts: Record<string, number>

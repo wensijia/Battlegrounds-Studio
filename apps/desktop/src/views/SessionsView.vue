@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
@@ -21,6 +22,9 @@ const filter = ref('')
 const pageSize = 25
 const page = ref(0)
 const deleting = ref<string | null>(null)
+const pendingDelete = ref<SessionSummary | null>(null)
+const deleteOpen = ref(false)
+const deleteFiles = ref(false)
 
 const statusOptions = ['COMPLETED', 'RECORDING', 'FAILED', 'INTERRUPTED', 'UNAVAILABLE']
 
@@ -86,12 +90,27 @@ function openSession(session: SessionSummary): void {
   void router.push({ name: 'session-detail', params: { id: session.id } })
 }
 
-async function removeSession(session: SessionSummary): Promise<void> {
-  if (!window.confirm(t('sessions.deleteConfirm'))) return
+function askDelete(session: SessionSummary): void {
+  pendingDelete.value = session
+  deleteFiles.value = false
+  deleteOpen.value = true
+}
+
+function cancelDelete(): void {
+  if (deleting.value) return
+  deleteOpen.value = false
+  pendingDelete.value = null
+}
+
+async function confirmDelete(): Promise<void> {
+  const session = pendingDelete.value
+  if (!session) return
   deleting.value = session.id
   error.value = null
   try {
-    await sessionApi.remove(session.id)
+    await sessionApi.remove(session.id, deleteFiles.value)
+    deleteOpen.value = false
+    pendingDelete.value = null
     if (sessions.value.length === 1 && page.value > 0) page.value -= 1
     await load()
   } catch (err) {
@@ -194,7 +213,7 @@ onMounted(() => {
                 class="btn btn-sm btn-danger"
                 type="button"
                 :disabled="deleting === session.id"
-                @click.stop="removeSession(session)"
+                @click.stop="askDelete(session)"
               >
                 {{ t('common.delete') }}
               </button>
@@ -222,4 +241,23 @@ onMounted(() => {
       </div>
     </div>
   </template>
+
+  <ConfirmDialog
+    :open="deleteOpen"
+    :title="t('sessions.deleteTitle')"
+    :message="t('sessions.deleteMessage')"
+    :cancel-label="t('common.cancel')"
+    :confirm-label="deleting ? t('sessions.deleting') : t('common.delete')"
+    :busy="Boolean(deleting)"
+    @cancel="cancelDelete"
+    @confirm="confirmDelete"
+  >
+    <label v-if="pendingDelete?.recording_status === 'COMPLETED'" class="checkbox checkbox-danger">
+      <input v-model="deleteFiles" type="checkbox" :disabled="Boolean(deleting)" />
+      <span>
+        {{ t('sessions.deleteFiles') }}
+        <small>{{ t('sessions.deleteFilesHint') }}</small>
+      </span>
+    </label>
+  </ConfirmDialog>
 </template>

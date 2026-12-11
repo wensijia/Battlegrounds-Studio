@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -186,17 +187,35 @@ class SessionService:
             "last_session_at": last_started.isoformat() if last_started else None,
         }
 
-    def delete_session(self, profile_id: str, session_id: str) -> None:
+    def delete_session(
+        self, profile_id: str, session_id: str, delete_files: bool = False
+    ) -> tuple[int, list[str]]:
         """Soft-delete a session so a bad capture disappears from the UI.
 
-        Raw recordings and log files on disk are intentionally preserved; this
-        only removes the database record from every profile-scoped view.
+        Raw recordings are preserved unless the caller explicitly opts in. The
+        only file ever removed is the recording's finalized output path.
         """
+        deleted = 0
+        errors: list[str] = []
         with self._session_factory() as session:
             row = session.get(GameSession, session_id)
             if row is None or row.profile_id != profile_id or row.deleted_at is not None:
                 raise NotFoundError(
                     "Game session not found", details={"session_id": session_id}
                 )
+            recording = session.scalars(
+                select(Recording).where(Recording.session_id == session_id)
+            ).first()
+            if delete_files and recording is not None:
+                target = recording.output_path or recording.source_path
+                if target:
+                    path = Path(target)
+                    if path.is_file():
+                        try:
+                            path.unlink()
+                            deleted = 1
+                        except OSError as exc:
+                            errors.append(f"{path.name}: {exc.strerror or exc}")
             row.deleted_at = utcnow()
             session.commit()
+        return deleted, errors

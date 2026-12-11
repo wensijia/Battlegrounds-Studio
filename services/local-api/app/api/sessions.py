@@ -6,8 +6,8 @@ from sqlalchemy import select
 from app.api.deps import ActiveProfileDep, ContainerDep
 from app.models.game import GameEvent
 from app.schemas.common import (
+    DeleteSessionResult,
     GameEventOut,
-    MessageResponse,
     RecordingOut,
     SessionDetail,
     SessionSummary,
@@ -32,6 +32,23 @@ def list_sessions(
     return [SessionSummary.model_validate(row) for row in rows]
 
 
+@router.delete("/{session_id}", response_model=DeleteSessionResult)
+def delete_session(
+    session_id: str,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+    delete_files: bool = Query(default=False),
+) -> DeleteSessionResult:
+    files_deleted, file_errors = container.sessions.delete_session(
+        profile.id, session_id, delete_files=delete_files
+    )
+    return DeleteSessionResult(
+        message="Game session deleted",
+        files_deleted=files_deleted,
+        file_errors=file_errors,
+    )
+
+
 @router.get("/{session_id}", response_model=SessionDetail)
 def get_session(
     session_id: str, container: ContainerDep, profile: ActiveProfileDep
@@ -44,14 +61,6 @@ def get_session(
         event_counts=container.sessions.event_counts(session_id),
         highlights=container.sessions.highlight_count(session_id),
     )
-
-
-@router.delete("/{session_id}", response_model=MessageResponse)
-def delete_session(
-    session_id: str, container: ContainerDep, profile: ActiveProfileDep
-) -> MessageResponse:
-    container.sessions.delete_session(profile.id, session_id)
-    return MessageResponse(message="Game session deleted")
 
 
 @router.get("/{session_id}/events", response_model=list[GameEventOut])

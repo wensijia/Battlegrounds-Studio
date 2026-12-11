@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: 'Local capture suite',
-    version: 'v0.3.0 · local only',
+    version: 'v0.3.1 · local only',
     disclaimer: 'No game memory is read. Power.log and OBS are passive sources.',
     apiError: 'Local API error:',
     dismiss: 'Dismiss',
@@ -215,7 +215,11 @@ export default {
     noSessions: 'No sessions',
     loadFailed: 'Sessions could not be loaded.',
     noProfile: 'Create and activate a profile first.',
-    deleteConfirm: 'Delete this match record? The raw recording stays on disk, but the match is hidden from history.',
+    deleteTitle: 'Delete this match?',
+    deleteMessage: 'It will be removed from history, stats and analysis. The raw recording is kept on disk by default.',
+    deleteFiles: 'Also delete the local recording file',
+    deleteFilesHint: 'This cannot be undone. Leave unchecked to keep the file and only hide the database record.',
+    deleting: 'Deleting…',
     deleted: 'Match record deleted.',
     deleteFailed: 'Could not delete the match record.',
   },

@@ -91,7 +91,7 @@ disconnected, Power.log missing.
 | GET | `/sessions?limit=25&offset=0&status=` | array; total in `X-Total-Count`; scoped to active profile |
 | GET | `/sessions/{id}` | adds `recording`, `event_counts`, `highlights` |
 | GET | `/sessions/{id}/events` | ordered `GameEventOut[]` |
-| DELETE | `/sessions/{id}` | soft-deletes the session record; raw recording files stay on disk |
+| DELETE | `/sessions/{id}?delete_files=false` | soft-deletes the session; optional `delete_files=true` removes only the finalized recording file |
 
 Sessions from another profile return 404, never another profile's data.
 

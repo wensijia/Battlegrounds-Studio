@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
@@ -26,6 +27,8 @@ const loading = ref(true)
 const error = ref<string | null>(null)
 const expanded = ref<string | null>(null)
 const deleting = ref(false)
+const deleteOpen = ref(false)
+const deleteFiles = ref(false)
 
 const sessionId = computed(() => String(route.params.id ?? ''))
 const videoSrc = computed(() =>
@@ -64,11 +67,21 @@ function toggleEvent(id: string): void {
   expanded.value = expanded.value === id ? null : id
 }
 
-async function removeSession(): Promise<void> {
-  if (!window.confirm(t('sessions.deleteConfirm'))) return
+function askDelete(): void {
+  deleteFiles.value = false
+  deleteOpen.value = true
+}
+
+function cancelDelete(): void {
+  if (deleting.value) return
+  deleteOpen.value = false
+}
+
+async function confirmDelete(): Promise<void> {
   deleting.value = true
   try {
-    await sessionApi.remove(sessionId.value)
+    await sessionApi.remove(sessionId.value, deleteFiles.value)
+    deleteOpen.value = false
     await router.push('/sessions')
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('sessions.deleteFailed')
@@ -102,7 +115,7 @@ onMounted(() => {
       <button class="btn" type="button" :disabled="loading" @click="load">
         {{ t('common.refresh') }}
       </button>
-      <button class="btn btn-danger" type="button" :disabled="deleting" @click="removeSession">
+      <button class="btn btn-danger" type="button" :disabled="deleting" @click="askDelete">
         {{ t('common.delete') }}
       </button>
     </template>
@@ -288,4 +301,23 @@ onMounted(() => {
       </section>
     </div>
   </template>
+
+  <ConfirmDialog
+    :open="deleteOpen"
+    :title="t('sessions.deleteTitle')"
+    :message="t('sessions.deleteMessage')"
+    :cancel-label="t('common.cancel')"
+    :confirm-label="deleting ? t('sessions.deleting') : t('common.delete')"
+    :busy="deleting"
+    @cancel="cancelDelete"
+    @confirm="confirmDelete"
+  >
+    <label v-if="detail?.recording?.status === 'COMPLETED'" class="checkbox checkbox-danger">
+      <input v-model="deleteFiles" type="checkbox" :disabled="deleting" />
+      <span>
+        {{ t('sessions.deleteFiles') }}
+        <small>{{ t('sessions.deleteFilesHint') }}</small>
+      </span>
+    </label>
+  </ConfirmDialog>
 </template>

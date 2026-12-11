@@ -6,6 +6,7 @@ import type {
   AnalysisRun,
   ConfigPayload,
   Dashboard,
+  DeleteSessionResult,
   DirectoriesPayload,
   GameEvent,
   Health,
@@ -68,7 +69,11 @@ export const sessionApi = {
     return requestWithTotal<SessionSummary[]>(`/sessions?${query.toString()}`)
   },
   get: (id: string) => request<SessionDetail>(`/sessions/${id}`),
-  remove: (id: string) => request<{ message: string }>(`/sessions/${id}`, { method: 'DELETE' }),
+  remove: (id: string, deleteFiles = false) =>
+    request<DeleteSessionResult>(
+      `/sessions/${id}${deleteFiles ? '?delete_files=true' : ''}`,
+      { method: 'DELETE' },
+    ),
   events: (id: string) => request<GameEvent[]>(`/sessions/${id}/events`),
 }
 

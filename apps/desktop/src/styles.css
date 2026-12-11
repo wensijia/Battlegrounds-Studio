@@ -1049,3 +1049,95 @@ video.player {
     display: none;
   }
 }
+
+
+/* Centered confirmation dialog */
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(4, 6, 10, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.dialog {
+  width: min(480px, 100%);
+  padding: 24px;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.55);
+}
+
+.dialog-head {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+
+.dialog-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--red-soft);
+  border: 1px solid rgba(242, 118, 118, 0.35);
+  color: #ffb3b3;
+  font-weight: 700;
+}
+
+.dialog-title {
+  margin: 0;
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+.dialog-message {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dialog-body {
+  margin-top: 16px;
+}
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.dialog-enter-active,
+.dialog-leave-active {
+  transition: opacity 0.16s ease;
+}
+
+.dialog-enter-active .dialog,
+.dialog-leave-active .dialog {
+  transition: transform 0.16s ease, opacity 0.16s ease;
+}
+
+.dialog-enter-from,
+.dialog-leave-to {
+  opacity: 0;
+}
+
+.dialog-enter-from .dialog,
+.dialog-leave-to .dialog {
+  transform: translateY(10px) scale(0.98);
+  opacity: 0;
+}
+
+.checkbox-danger {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(242, 118, 118, 0.06);
+  border: 1px solid rgba(242, 118, 118, 0.18);
+}

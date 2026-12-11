@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.3.0 · 仅本地',
+    version: 'v0.3.1 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',
@@ -213,7 +213,11 @@ export default {
     noSessions: '暂无对局',
     loadFailed: '无法加载对局。',
     noProfile: '请先创建并启用档案。',
-    deleteConfirm: '删除该对局记录？原始录像文件会保留在磁盘上，但该对局会从历史中隐藏。',
+    deleteTitle: '删除对局记录？',
+    deleteMessage: '该对局会从历史、统计与分析中移除。原始录像默认保留在磁盘上。',
+    deleteFiles: '同时删除本地录像文件',
+    deleteFilesHint: '删除后无法恢复；不勾选则只隐藏数据库记录，录像文件保留。',
+    deleting: '正在删除…',
     deleted: '对局记录已删除。',
     deleteFailed: '无法删除对局记录。',
   },

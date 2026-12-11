@@ -1,7 +1,7 @@
 {
   "name": "battlegrounds-studio",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Local-first Hearthstone Battlegrounds auto video production platform",
   "packageManager": "pnpm@9.0.0",
   "scripts": {

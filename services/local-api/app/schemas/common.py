@@ -108,6 +108,12 @@ class RecordingOut(BaseModel):
         return self
 
 
+class DeleteSessionResult(BaseModel):
+    message: str
+    files_deleted: int = 0
+    file_errors: list[str] = Field(default_factory=list)
+
+
 class SessionDetail(SessionSummary):
     recording: RecordingOut | None = None
     event_counts: dict[str, int] = Field(default_factory=dict)

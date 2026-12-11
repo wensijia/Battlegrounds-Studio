@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.1] - 2026-12-11
+
+### Added
+
+- Centered confirmation dialog for session deletion, with a keyboard trap,
+  Escape/backdrop cancel, and an optional "also delete the local recording
+  file" checkbox.
+- `DELETE /api/v1/sessions/{id}?delete_files=true` removes the finalized
+  recording file after an explicit opt-in; the default remains a soft delete
+  that keeps files on disk.
+
+### Changed
+
+- Version bumped to `0.3.1` after the delete-dialog polish.
+
 ## [0.3.0] - 2026-12-11
 
 ### Added
