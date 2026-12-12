@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: 'Local capture suite',
-    version: 'v0.6.2 · local only',
+    version: 'v0.6.3 · local only',
     disclaimer: 'No game memory is read. Power.log and OBS are passive sources.',
     apiError: 'Local API error:',
     dismiss: 'Dismiss',

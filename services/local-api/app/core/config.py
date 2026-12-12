@@ -74,7 +74,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Battlegrounds Studio"
-    version: str = "0.6.2"
+    version: str = "0.6.3"
     env: Literal["dev", "test", "prod"] = "dev"
     host: str = "127.0.0.1"
     port: int = 8787

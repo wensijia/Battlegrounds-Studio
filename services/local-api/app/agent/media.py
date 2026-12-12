@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -35,18 +36,18 @@ async def probe_video(path: Path, timeout_seconds: float = 30.0) -> VideoMetadat
         str(path),
     ]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        completed = await asyncio.to_thread(
+            subprocess.run,
+            command,
+            capture_output=True,
+            timeout=timeout_seconds,
+            check=False,
         )
-        stdout, _stderr = await asyncio.wait_for(
-            process.communicate(), timeout=timeout_seconds
-        )
-    except (TimeoutError, OSError):
+    except (TimeoutError, OSError, subprocess.TimeoutExpired):
         return None
-    if process.returncode != 0:
+    if completed.returncode != 0:
         return None
+    stdout = completed.stdout
     try:
         payload = json.loads(stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
@@ -110,23 +111,22 @@ async def render_mock_recording(
         str(destination),
     ]
     try:
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.DEVNULL,
-            stderr=asyncio.subprocess.PIPE,
+        completed = await asyncio.to_thread(
+            subprocess.run,
+            command,
+            capture_output=True,
+            timeout=timeout_seconds,
+            check=False,
         )
-        _stdout, stderr = await asyncio.wait_for(
-            process.communicate(), timeout=timeout_seconds
-        )
-    except (TimeoutError, OSError) as exc:
+    except (TimeoutError, OSError, subprocess.TimeoutExpired) as exc:
         raise UnavailableError(
             f"FFmpeg mock recording failed: {exc}",
             code="MOCK_RECORDING_FAILED",
         ) from exc
-    if process.returncode != 0:
+    if completed.returncode != 0:
         raise UnavailableError(
             "FFmpeg exited with an error: "
-            + stderr.decode("utf-8", errors="replace")[-500:],
+            + completed.stderr.decode("utf-8", errors="replace")[-500:],
             code="MOCK_RECORDING_FAILED",
         )
     metadata = await probe_video(destination)

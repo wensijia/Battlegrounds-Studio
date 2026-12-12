@@ -5,6 +5,18 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.3] - 2026-12-12
+
+### Fixed
+
+- Fixed recording probes failing under `uvicorn --reload`: Windows'
+  Selector event loop does not support `asyncio` subprocesses, so recordings
+  that were written correctly were marked
+  "Recording file is missing or not a playable video".
+- `ffprobe` / `ffmpeg` now run through `subprocess.run` in a worker thread,
+  independent of the event loop; added a Selector-loop regression test.
+  71 backend tests pass.
+
 ## [0.6.2] - 2026-12-12
 
 ### Fixed

@@ -5,6 +5,16 @@
 本项目的所有重要变更都记录在此。
 格式遵循 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)。
 
+## [0.6.3] - 2026-12-12
+
+### 修复
+
+- 修复 `uvicorn --reload` 下录像探测失败的问题：Windows 的 Selector 事件循环
+  不支持 `asyncio` 子进程，导致已正常落盘的录像被标为
+  “Recording file is missing or not a playable video”。
+- `ffprobe` / `ffmpeg` 改为在线程中执行 `subprocess.run`，与事件循环类型无关；
+  新增 Selector 事件循环回归测试。后端共 71 个测试通过。
+
 ## [0.6.2] - 2026-12-12
 
 ### 修复
