@@ -163,9 +163,10 @@ converted to UTC. If the resulting time is more than two hours in the future
 
 - `GAME_STARTED` opens a `game_session` with `source=LOG`, `confidence=0.9` and
   starts the recorder.
-- `GAME_ENDED` schedules the recorder stop after
-  `capture_post_game_delay_seconds` (default 12 seconds), covering the final
-  combat animation and placement screen.
+- `GAME_ENDED` keeps recording until `LoadingScreen.log` reports the
+  `GAMEPLAY → BACON` scene unload, then stops one second after the player leaves
+  the board. If that log is unavailable, `capture_post_game_max_wait_seconds`
+  (default 60 s) is the cap.
 - Process exit ends a log session after a 30 second grace period if no
   `GAME_ENDED` arrived; `stop_reason` records the cause.
 - If no `Power.log` source is available and `capture_fallback_record` is true, a

@@ -139,8 +139,9 @@ Verbose=true
 
 - `GAME_STARTED` 以 `source=LOG`、`confidence=0.9` 打开一个 `game_session`，并启动
   录像器。
-- `GAME_ENDED` 在 `capture_post_game_delay_seconds`（默认 12 秒）之后安排停止录像，
-  用于覆盖最终战斗动画和排名结算画面。
+- `GAME_ENDED` 在 `GAME_ENDED` 后继续录像，监听 `LoadingScreen.log` 中 `GAMEPLAY → BACON` 的场景
+  卸载标记；玩家离开对局棋盘后 1 秒停止。若该日志不可用，则以
+  `capture_post_game_max_wait_seconds`（默认 60 秒）为兜底上限。
 - 如果没有收到 `GAME_ENDED`，进程退出会在 30 秒宽限期后结束日志对局；`stop_reason`
   记录原因。
 - 如果没有可用的 `Power.log` 源且 `capture_fallback_record` 为 true，则在首次看到

@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: 'Local capture suite',
-    version: 'v0.6.1 · local only',
+    version: 'v0.6.2 · local only',
     disclaimer: 'No game memory is read. Power.log and OBS are passive sources.',
     apiError: 'Local API error:',
     dismiss: 'Dismiss',
@@ -439,8 +439,8 @@ export default {
     keepRawHint: 'Useful for parser debugging. Raw lines may contain player names.',
     fallbackDelay: 'Fallback delay (seconds)',
     pollInterval: 'Process poll interval (seconds)',
-    postGameDelay: 'Keep recording after game end (seconds)',
-    postGameDelayHint: 'Captures the final combat animation and placement result; default 12 seconds',
+    postGameMaxWait: 'Max recording after game end (seconds)',
+    postGameMaxWaitHint: 'Stops 1 second after the game scene is unloaded; this cap is the fallback when the log is missing. Default 60 seconds',
     theme: 'Theme',
     obs: 'OBS connection',
     obsIntro:

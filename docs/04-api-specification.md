@@ -64,7 +64,7 @@
   "capture_fallback_record": true,
   "capture_fallback_seconds": 20,
   "capture_poll_seconds": 2,
-  "capture_post_game_delay_seconds": 12,
+  "capture_post_game_max_wait_seconds": 60,
   "capture_log_dir": null,
   "privacy_keep_raw_lines": false,
   "ui_theme": "dark"

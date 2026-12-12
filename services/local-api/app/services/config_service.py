@@ -15,7 +15,7 @@ FIELD_TO_KEY: dict[str, str] = {
     "capture_fallback_record": "capture.fallback_record",
     "capture_fallback_seconds": "capture.fallback_seconds",
     "capture_poll_seconds": "capture.poll_seconds",
-    "capture_post_game_delay_seconds": "capture.post_game_delay_seconds",
+    "capture_post_game_max_wait_seconds": "capture.post_game_max_wait_seconds",
     "capture_log_dir": "capture.log_dir",
     "privacy_keep_raw_lines": "privacy.keep_raw_lines",
     "ui_theme": "ui.theme",

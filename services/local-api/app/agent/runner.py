@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -37,6 +38,13 @@ from app.services.profile_service import ProfileService
 logger = get_logger(__name__)
 
 ProcessDetector = Callable[[list[str]], str | None]
+
+# Power.log ends before the client-side result animation. The LoadingScreen
+# log records the real scene transition once the player leaves the game board,
+# which is a reliable end-of-result boundary.
+_SCENE_EXIT_RE = re.compile(
+    r"OnScene(?:PreUnload|Unloaded)\(\).*prevMode=GAMEPLAY\s+nextMode=BACON"
+)
 
 
 def detect_process(names: list[str]) -> str | None:
@@ -133,6 +141,8 @@ class CaptureAgent:
         self._log_detail: str | None = None
         self._log_size = 0
         self._last_line_at: datetime | None = None
+        self._scene_path: Path | None = None
+        self._scene_tailer: PowerLogTailer | None = None
         self._discovery_at = 0.0
         self._live_check_at = 0.0
         self._line_no = 0
@@ -409,6 +419,7 @@ class CaptureAgent:
         )
 
     async def _poll_log(self) -> None:
+        self._poll_scene_log()
         if self._tailer is None:
             return
         result = self._tailer.poll()
@@ -473,6 +484,55 @@ class CaptureAgent:
         self._persist_offset(result.offset, result.file_size)
         await self._handle_events(events, keep_raw)
 
+    def _open_scene_tailer(self) -> None:
+        """Watch LoadingScreen.log for the moment the game board is unloaded."""
+        self._scene_tailer = None
+        self._scene_path = None
+        if self._log_path is None:
+            return
+        path = self._log_path.parent / "LoadingScreen.log"
+        self._scene_path = path
+        if not path.is_file():
+            return
+        try:
+            offset = path.stat().st_size
+        except OSError:
+            return
+        self._scene_tailer = PowerLogTailer(
+            path,
+            offset=offset,
+            max_bytes_per_poll=self._settings.agent.catchup_max_bytes,
+        )
+
+    def _poll_scene_log(self) -> None:
+        if self._active_session_id is None:
+            return
+        if self._scene_tailer is None:
+            if self._scene_path is not None and self._scene_path.is_file():
+                self._open_scene_tailer()
+            return
+        result = self._scene_tailer.poll()
+        if result.error:
+            self._scene_tailer = None
+            return
+        if result.rotated:
+            self._open_scene_tailer()
+            return
+        if not result.lines:
+            return
+        if self._stop_reason != "GAME_ENDED":
+            return
+        for line in result.lines:
+            if not _SCENE_EXIT_RE.search(line):
+                continue
+            # The player has left the game board: the result screen has been
+            # shown, so one more second is enough to capture its final frame.
+            until = time.monotonic() + 1.0
+            if self._stop_due_monotonic is None or until < self._stop_due_monotonic:
+                self._stop_due_monotonic = until
+                logger.info("gameplay_scene_exited", session_id=self._active_session_id)
+            break
+
     def _persist_offset(self, offset: int, file_size: int) -> None:
         if self._log_path is None:
             return
@@ -518,7 +578,7 @@ class CaptureAgent:
                 if self._active_session_id is not None and self._stop_due_monotonic is None:
                     values = self._config.values()
                     self._stop_due_monotonic = (
-                        time.monotonic() + max(0.0, values.capture_post_game_delay_seconds)
+                        time.monotonic() + max(0.0, values.capture_post_game_max_wait_seconds)
                     )
                     self._stop_reason = "GAME_ENDED"
                     self._pending_result = str(event.payload.get("result") or "") or None
@@ -627,6 +687,7 @@ class CaptureAgent:
         self._pending_result = None
         self._pending_rank = None
         self._stop_due_monotonic = None
+        self._open_scene_tailer()
         try:
             recording_source = await self._recorder.start(session_id)
             self._recording_started_at = utcnow()
@@ -782,6 +843,8 @@ class CaptureAgent:
                 logger.exception("analysis_auto_failed", session_id=session_id)
         self._active_session_id = None
         self._active_recording_id = None
+        self._scene_tailer = None
+        self._scene_path = None
         self._pending_result = None
         self._pending_rank = None
         self._stop_reason = "GAME_ENDED"

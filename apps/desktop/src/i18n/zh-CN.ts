@@ -1,7 +1,7 @@
 export default {
   app: {
     brandSub: '本地采集套件',
-    version: 'v0.6.1 · 仅本地',
+    version: 'v0.6.2 · 仅本地',
     disclaimer: '不读取游戏内存。Power.log 与 OBS 均为被动数据源。',
     apiError: '本地 API 错误：',
     dismiss: '关闭',
@@ -429,8 +429,8 @@ export default {
     keepRawHint: '便于解析器调试。原始行可能包含玩家名称。',
     fallbackDelay: '回退延迟（秒）',
     pollInterval: '进程轮询间隔（秒）',
-    postGameDelay: '对局结束后继续录制（秒）',
-    postGameDelayHint: '用于录下最终战斗动画和排名结算；默认 12 秒',
+    postGameMaxWait: '对局结束后最长继续录制（秒）',
+    postGameMaxWaitHint: '检测到退出对局场景后 1 秒停止；此值是日志缺失时的兜底上限，默认 60 秒',
     theme: '主题',
     obs: 'OBS 连接',
     obsIntro:

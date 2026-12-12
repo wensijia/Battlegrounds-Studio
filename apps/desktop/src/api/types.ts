@@ -251,7 +251,7 @@ export interface RuntimeConfig {
   capture_fallback_record: boolean
   capture_fallback_seconds: number
   capture_poll_seconds: number
-  capture_post_game_delay_seconds: number
+  capture_post_game_max_wait_seconds: number
   capture_log_dir: string | null
   privacy_keep_raw_lines: boolean
   ui_theme: string

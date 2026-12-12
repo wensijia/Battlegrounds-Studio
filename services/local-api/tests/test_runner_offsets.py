@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -158,7 +159,7 @@ def test_store_event_persists_evidence_and_raw_reference(
         assert row.raw_line == "raw reward line"
 
 
-def test_game_end_keeps_recording_for_result_screen(client: TestClient) -> None:
+def test_game_end_falls_back_to_max_wait(client: TestClient) -> None:
     agent = client.app.state.container.agent
     container = client.app.state.container
     profile = container.profiles.active_profile()
@@ -170,7 +171,7 @@ def test_game_end_keeps_recording_for_result_screen(client: TestClient) -> None:
         game_id = game.id
     agent._active_session_id = game_id
     agent._stop_due_monotonic = None
-    before = __import__("time").monotonic()
+    before = time.monotonic()
     asyncio.run(
         agent._handle_events(
             [ParsedEvent(GameEventType.GAME_ENDED, {"result": "WON"}, 0.9, "")],
@@ -178,4 +179,25 @@ def test_game_end_keeps_recording_for_result_screen(client: TestClient) -> None:
         )
     )
     assert agent._stop_due_monotonic is not None
-    assert agent._stop_due_monotonic - before >= 11.5
+    assert agent._stop_due_monotonic - before >= 58.0
+
+
+def test_gameplay_scene_exit_stops_one_second_later(client: TestClient, tmp_path: Path) -> None:
+    agent = client.app.state.container.agent
+    path = tmp_path / "LoadingScreen.log"
+    _write(
+        path,
+        [
+            "D 12:00:00 - LoadingScreen.OnScenePreUnload() - prevMode=GAMEPLAY "
+            "nextMode=BACON m_phase=INVALID"
+        ],
+    )
+    agent._active_session_id = "sess_test"
+    agent._stop_reason = "GAME_ENDED"
+    agent._stop_due_monotonic = time.monotonic() + 60
+    agent._scene_path = path
+    agent._scene_tailer = PowerLogTailer(path, offset=0, max_bytes_per_poll=1_000_000)
+    before = time.monotonic()
+    agent._poll_scene_log()
+    assert agent._stop_due_monotonic is not None
+    assert agent._stop_due_monotonic - before <= 1.2

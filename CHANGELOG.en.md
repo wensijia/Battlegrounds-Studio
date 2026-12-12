@@ -5,6 +5,19 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.6.2] - 2026-12-12
+
+### Fixed
+
+- No longer guesses the result animation length with a fixed delay. After
+  `GAME_ENDED`, the agent watches `LoadingScreen.log` for the `GAMEPLAY → BACON`
+  scene unload and stops one second after the player leaves the board, keeping
+  the final combat animation and placement screen intact.
+- `capture_post_game_max_wait_seconds` (default 60 s) is the fallback cap when
+  that log is unavailable; the settings field is now "Max recording after game
+  end (seconds)".
+- Added a scene-unload regression test; 70 backend tests pass.
+
 ## [0.6.1] - 2026-12-11
 
 ### Fixed
@@ -35,7 +48,7 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Tests
 
 - Added ten-source full-render acceptance, landscape/portrait, subtitles, retry and
-  raw-recording hash preservation tests; 69 backend tests pass.
+  raw-recording hash preservation tests; 70 backend tests pass.
 
 ## [0.5.0] - 2026-12-11
 
