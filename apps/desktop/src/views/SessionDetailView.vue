@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -7,7 +7,12 @@ import EmptyState from '../components/EmptyState.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
 import { ApiError, recordingApi, sessionApi, videoApi } from '../api'
-import type { GameEvent, SessionDetail } from '../api/types'
+import type {
+  GameEvent,
+  PlaybackPlan,
+  SessionDetail,
+  VideoTemplateSummary,
+} from '../api/types'
 import { useLabels } from '../i18n/labels'
 import {
   formatBytes,
@@ -30,7 +35,15 @@ const deleting = ref(false)
 const deleteOpen = ref(false)
 const deleteFiles = ref(false)
 const generating = ref(false)
-const renderOrientation = ref<'LANDSCAPE' | 'PORTRAIT'>('LANDSCAPE')
+const templates = ref<VideoTemplateSummary[]>([])
+const templateId = ref('battlegrounds_full_replay')
+const bgmPathA = ref('')
+const bgmPathB = ref('')
+const plan = ref<PlaybackPlan | null>(null)
+
+function selectedBgmPaths(): string[] {
+  return [bgmPathA.value.trim(), bgmPathB.value.trim()].filter(Boolean)
+}
 
 const sessionId = computed(() => String(route.params.id ?? ''))
 const videoSrc = computed(() =>
@@ -100,7 +113,9 @@ async function generateFull(): Promise<void> {
     await videoApi.create({
       session_id: detail.value.id,
       task_type: 'FULL_MATCH',
-      orientation: renderOrientation.value,
+      orientation: 'LANDSCAPE',
+      template_id: templateId.value,
+      bgm_paths: selectedBgmPaths(),
     })
     await router.push('/videos')
   } catch (err) {
@@ -110,8 +125,33 @@ async function generateFull(): Promise<void> {
   }
 }
 
+async function loadTemplates(): Promise<void> {
+  try {
+    templates.value = await videoApi.templates()
+    if (!templates.value.some((item) => item.id === templateId.value)) {
+      templateId.value = templates.value[0]?.id ?? 'battlegrounds_full_replay'
+    }
+  } catch {
+    // Template selection is optional; the built-in default still renders.
+    templates.value = []
+  }
+}
+
+async function loadPlan(): Promise<void> {
+  try {
+    plan.value = await videoApi.playbackPlan(sessionId.value, templateId.value)
+  } catch {
+    plan.value = null
+  }
+}
+
+watch(templateId, () => {
+  if (detail.value) void loadPlan()
+})
+
 onMounted(() => {
   void load()
+  void loadTemplates().then(() => loadPlan())
 })
 </script>
 
@@ -133,14 +173,24 @@ onMounted(() => {
         {{ t('detail.openAnalysis') }}
       </button>
       <select
-        v-if="detail?.recording?.status === 'COMPLETED'"
-        v-model="renderOrientation"
-        class="input btn-sm orientation"
-        :aria-label="t('videosView.orientation')"
+        v-if="detail?.recording?.status === 'COMPLETED' && templates.length > 0"
+        v-model="templateId"
+        class="select"
+        style="width: auto"
+        :aria-label="t('detail.template')"
+        :title="t('detail.templateHint')"
       >
-        <option value="LANDSCAPE">{{ t('videosView.landscape') }}</option>
-        <option value="PORTRAIT">{{ t('videosView.portrait') }}</option>
+        <option v-for="item in templates" :key="item.id" :value="item.id">
+          {{ item.name }}
+        </option>
       </select>
+      <span
+        v-if="detail?.recording?.status === 'COMPLETED' && plan"
+        class="muted small"
+        :title="plan.stale ? t('detail.estimateStale') : t('detail.estimateHint')"
+      >
+        {{ t('detail.estimated', { duration: formatDuration(plan.output_duration_ms) }) }}
+      </span>
       <button
         v-if="detail?.recording?.status === 'COMPLETED'"
         class="btn"
@@ -158,6 +208,26 @@ onMounted(() => {
       </button>
     </template>
   </PageHeader>
+
+  <section
+    v-if="detail?.recording?.status === 'COMPLETED'"
+    class="card"
+  >
+    <div class="card-head">
+      <h2>{{ t('detail.bgmTitle') }}</h2>
+      <span class="muted small">{{ t('detail.bgmHint') }}</span>
+    </div>
+    <div class="form-grid">
+      <div class="field">
+        <label for="detail-bgm-a">{{ t('detail.bgmA') }}</label>
+        <input id="detail-bgm-a" v-model="bgmPathA" class="input mono" type="text" />
+      </div>
+      <div class="field">
+        <label for="detail-bgm-b">{{ t('detail.bgmB') }}</label>
+        <input id="detail-bgm-b" v-model="bgmPathB" class="input mono" type="text" />
+      </div>
+    </div>
+  </section>
 
   <div v-if="error" class="notice notice-error">{{ error }}</div>
 

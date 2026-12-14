@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -9,6 +10,11 @@ from typing import Any
 
 class QualityCheckError(RuntimeError):
     pass
+
+
+_LOUDNESS_RE = re.compile(r"I:\s*(-?\d+(?:\.\d+)?)\s*LUFS")
+_LRA_RE = re.compile(r"LRA:\s*(-?\d+(?:\.\d+)?)\s*LU")
+_PEAK_RE = re.compile(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS")
 
 
 def probe_media(path: Path, timeout_seconds: float = 60.0) -> dict[str, Any]:
@@ -67,7 +73,52 @@ def probe_media(path: Path, timeout_seconds: float = 60.0) -> dict[str, Any]:
         "height": video.get("height") if video else None,
         "fps": round(fps, 3),
         "audio_codec": audio.get("codec_name") if audio else None,
+        "audio_sample_rate": int(audio.get("sample_rate") or 0) if audio else 0,
         "has_audio": audio is not None,
+    }
+
+
+def measure_loudness(path: Path, timeout_seconds: float = 180.0) -> dict[str, float] | None:
+    """Measure integrated loudness, LRA and true peak with FFmpeg's EBU R128."""
+    ffmpeg = shutil.which("ffmpeg")
+    if ffmpeg is None or not path.is_file():
+        return None
+    command = [
+        ffmpeg,
+        "-hide_banner",
+        "-nostats",
+        "-i",
+        str(path),
+        "-map",
+        "0:a:0",
+        "-af",
+        "ebur128=peak=true",
+        "-f",
+        "null",
+        "-",
+    ]
+    try:
+        completed = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    if completed.returncode != 0:
+        return None
+    text = completed.stderr or ""
+    integrated = _LOUDNESS_RE.findall(text)
+    lra = _LRA_RE.findall(text)
+    peaks = _PEAK_RE.findall(text)
+    if not integrated or not peaks:
+        return None
+    return {
+        "integrated_lufs": float(integrated[-1]),
+        "lra": float(lra[-1]) if lra else 0.0,
+        "true_peak_db": float(peaks[-1]),
     }
 
 
@@ -77,6 +128,9 @@ def quality_report(
     expected_duration_ms: int,
     expected_width: int,
     expected_height: int,
+    expected_audio_sample_rate: int | None = None,
+    loudness_target: dict[str, float] | None = None,
+    expected_silence: bool = False,
     timeout_seconds: float = 60.0,
 ) -> dict[str, Any]:
     media = probe_media(path, timeout_seconds=timeout_seconds)
@@ -96,8 +150,45 @@ def quality_report(
         f"{media['width']}x{media['height']}",
     )
     add("audio_stream", media["has_audio"], str(media["audio_codec"]))
+    if expected_audio_sample_rate is not None:
+        add(
+            "audio_sample_rate",
+            media["audio_sample_rate"] == expected_audio_sample_rate,
+            f"{media['audio_sample_rate']} vs {expected_audio_sample_rate}",
+        )
+        add(
+            "audio_codec",
+            media["audio_codec"] == "aac",
+            str(media["audio_codec"]),
+        )
     add("size", media["size_bytes"] > 20_000, str(media["size_bytes"]))
     add("fps", media["fps"] >= 24, str(media["fps"]), warn_only=True)
+
+    loudness: dict[str, float] | None = None
+    if loudness_target is not None and not expected_silence:
+        loudness = measure_loudness(path)
+        target_integrated = float(loudness_target.get("integrated_lufs", -14.0))
+        target_peak = float(loudness_target.get("true_peak_db", -1.0))
+        if loudness is None:
+            add("integrated_loudness", False, "无法测量响度", warn_only=True)
+            add("true_peak", False, "无法测量真峰值", warn_only=True)
+        else:
+            add(
+                "integrated_loudness",
+                abs(loudness["integrated_lufs"] - target_integrated) <= 2.5,
+                f"{loudness['integrated_lufs']} LUFS vs {target_integrated}",
+            )
+            add(
+                "true_peak",
+                loudness["true_peak_db"] <= target_peak + 0.5,
+                f"{loudness['true_peak_db']} dBTP vs {target_peak}",
+            )
+            add(
+                "loudness_range",
+                True,
+                f"{loudness['lra']} LU（仅作参考，不强制压缩）",
+                warn_only=True,
+            )
 
     failed = [c for c in checks if not c["ok"] and not c["warn_only"]]
     warned = [c for c in checks if not c["ok"] and c["warn_only"]]
@@ -106,7 +197,9 @@ def quality_report(
         "status": status,
         "checks": checks,
         "media": media,
+        "loudness": loudness,
         "expected_duration_ms": expected_duration_ms,
         "expected_width": expected_width,
         "expected_height": expected_height,
+        "expected_silence": expected_silence,
     }

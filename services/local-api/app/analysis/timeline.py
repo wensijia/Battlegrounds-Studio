@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from app.models.game import GameEvent, Recording
 
@@ -39,6 +39,10 @@ def build_timeline(
     entries: list[TimelineEntry] = []
     for event in events:
         event_time = _aware(event.event_time)
+        if started_at is not None and event_time < started_at - timedelta(seconds=10):
+            # Events before the delayed recording boundary (hero selection and
+            # early setup) have no picture. Keep only the boundary event itself.
+            continue
         offset: float
         if started_at is not None:
             offset = (event_time - started_at).total_seconds() * 1000.0

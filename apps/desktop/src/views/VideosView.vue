@@ -7,7 +7,7 @@ import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import StatusPill from '../components/StatusPill.vue'
 import { ApiError, videoApi } from '../api'
-import type { VideoAsset, VideoTask } from '../api/types'
+import type { VideoAsset, VideoTask, VideoTemplateSummary } from '../api/types'
 import { useLabels } from '../i18n/labels'
 import { formatBytes, formatDateTime, formatDuration, formatTime } from '../utils/format'
 
@@ -16,6 +16,7 @@ const { t } = useI18n()
 const labels = useLabels()
 const assets = ref<VideoAsset[]>([])
 const tasks = ref<VideoTask[]>([])
+const templates = ref<VideoTemplateSummary[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
 const acting = ref<string | null>(null)
@@ -28,15 +29,23 @@ const storageBytes = computed(() =>
   assets.value.reduce((total, asset) => total + (asset.file_size ?? 0), 0),
 )
 
+function templateLabel(templateId: string | null | undefined): string {
+  if (!templateId) return '—'
+  const template = templates.value.find((item) => item.id === templateId)
+  return template ? `${template.name} · v${template.version}` : templateId
+}
+
 async function load(quiet = false): Promise<void> {
   if (!quiet) loading.value = true
   try {
-    const [nextAssets, nextTasks] = await Promise.all([
+    const [nextAssets, nextTasks, nextTemplates] = await Promise.all([
       videoApi.assets(),
       videoApi.tasks(),
+      videoApi.templates(),
     ])
     assets.value = nextAssets
     tasks.value = nextTasks.items
+    templates.value = nextTemplates
     error.value = null
   } catch (err) {
     if (!quiet) error.value = err instanceof ApiError ? err.message : t('videosView.loadFailed')
@@ -56,6 +65,38 @@ function progressPercent(task: VideoTask): number {
   return Math.round(Math.min(1, Math.max(0, task.progress)) * 100)
 }
 
+function detailText(task: VideoTask): string {
+  if (task.error_code === 'QUALITY_CHECK_FAILED' && task.error_message) {
+    return t('videosView.qcFailed', {
+      detail: task.error_message.replace(/^QC failed:\s*/, ''),
+    })
+  }
+  if (task.error_message) return task.error_message
+  if (task.status === 'COMPLETED') return t('videosView.done')
+  return labels.videoProgress(task.progress_message)
+}
+
+function templateSpeedLabel(tpl: VideoTemplateSummary): string {
+  if (tpl.speed_uniform_enabled) {
+    return t('videosView.speedUniform', { speed: tpl.speed_uniform_speed })
+  }
+  if (!tpl.speed_enabled) return t('videosView.speedOff')
+  if (tpl.speed_strategy === 'TARGET_DURATION' && tpl.target_duration_ms) {
+    return t('videosView.speedTarget', {
+      duration: formatDuration(tpl.target_duration_ms),
+    })
+  }
+  return t('videosView.speedOn')
+}
+
+function estimatedOutput(task: VideoTask): string | null {
+  const snapshot = task.timeline_json?.speed_plan as
+    | { output_duration_ms?: number }
+    | undefined
+  const value = snapshot?.output_duration_ms
+  return typeof value === 'number' ? formatDuration(value) : null
+}
+
 async function retry(task: VideoTask): Promise<void> {
   acting.value = task.id
   try {
@@ -72,6 +113,25 @@ async function cancel(task: VideoTask): Promise<void> {
   acting.value = task.id
   try {
     await videoApi.cancel(task.id)
+    await load(true)
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('videosView.actionFailed')
+  } finally {
+    acting.value = null
+  }
+}
+
+async function rerender(asset: VideoAsset): Promise<void> {
+  if (!asset.session_id) return
+  acting.value = asset.id
+  try {
+    await videoApi.create({
+      session_id: asset.session_id,
+      task_type: 'FULL_MATCH',
+      orientation: 'LANDSCAPE',
+      template_id: asset.template_id ?? 'battlegrounds_full_replay',
+      force: true,
+    })
     await load(true)
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('videosView.actionFailed')
@@ -120,6 +180,39 @@ onBeforeUnmount(() => {
 
   <section class="card">
     <div class="card-head">
+      <h2>{{ t('videosView.templatesTitle') }}</h2>
+      <span class="muted">{{ t('videosView.templatesHint') }}</span>
+    </div>
+    <div v-if="templates.length > 0" class="template-grid">
+      <article v-for="tpl in templates" :key="tpl.id" class="template-card">
+        <div class="row spread">
+          <strong>{{ tpl.name }}</strong>
+          <StatusPill
+            :label="tpl.is_override ? t('videosView.override') : t('videosView.builtin')"
+            :tone="tpl.is_override ? 'info' : 'neutral'"
+          />
+        </div>
+        <div class="muted mono">{{ tpl.id }} · v{{ tpl.version }}</div>
+        <p class="muted small">{{ tpl.description }}</p>
+        <div class="template-facts muted small">
+          <span>{{ t('videosView.opening') }} {{ formatDuration(tpl.opening_ms) }}</span>
+          <span>{{ t('videosView.interaction') }} {{ formatDuration(tpl.interaction_ms) }}</span>
+          <span>{{ t('videosView.outro') }} {{ formatDuration(tpl.outro_ms) }}</span>
+          <span v-if="tpl.speed_enabled || tpl.speed_uniform_enabled">{{ templateSpeedLabel(tpl) }}</span>
+          <span>{{ tpl.fps }} fps</span>
+          <span>{{ tpl.target_lufs }} LUFS · {{ tpl.true_peak_db }} dBTP</span>
+        </div>
+      </article>
+    </div>
+    <EmptyState
+      v-else
+      :title="t('videosView.noTemplates')"
+      :description="t('videosView.noTemplatesHint')"
+    />
+  </section>
+
+  <section class="card">
+    <div class="card-head">
       <h2>{{ t('videosView.assetsTitle') }}</h2>
       <span class="muted">{{ t('videosView.localOnly') }}</span>
     </div>
@@ -157,6 +250,7 @@ onBeforeUnmount(() => {
             <template v-if="asset.duration_ms"> · {{ formatDuration(asset.duration_ms) }}</template>
             <template v-if="asset.file_size"> · {{ formatBytes(asset.file_size) }}</template>
           </span>
+          <span class="muted small">{{ t('videosView.template') }}: {{ templateLabel(asset.template_id) }}</span>
           <div class="row">
             <button
               v-if="asset.session_id"
@@ -165,6 +259,16 @@ onBeforeUnmount(() => {
               @click="router.push(`/sessions/${asset.session_id}`)"
             >
               {{ t('videosView.openSession') }}
+            </button>
+            <button
+              v-if="asset.video_type === 'FULL_MATCH' && asset.session_id"
+              class="btn btn-ghost btn-sm"
+              type="button"
+              :disabled="acting === asset.id"
+              :title="t('videosView.rerenderHint')"
+              @click="rerender(asset)"
+            >
+              {{ t('videosView.rerender') }}
             </button>
             <span class="muted">{{ formatDateTime(asset.created_at) }}</span>
           </div>
@@ -213,8 +317,9 @@ onBeforeUnmount(() => {
             <td class="num">{{ progressPercent(task) }}%</td>
             <td>
               <div class="progress-track"><span :style="{ width: `${progressPercent(task)}%` }" /></div>
-              <div class="muted small">
-                {{ task.error_message ?? (task.status === 'COMPLETED' ? t('videosView.done') : task.progress_message) ?? '—' }}
+              <div class="muted small">{{ detailText(task) }}</div>
+              <div v-if="estimatedOutput(task)" class="muted small">
+                {{ t('videosView.estimated') }} {{ estimatedOutput(task) }}
               </div>
             </td>
             <td class="actions">
@@ -268,4 +373,24 @@ onBeforeUnmount(() => {
 .small { font-size: 12px; }
 .mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+}
+.template-card {
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.template-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
 </style>

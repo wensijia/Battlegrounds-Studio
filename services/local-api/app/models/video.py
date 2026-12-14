@@ -3,7 +3,17 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Float, ForeignKey, Index, Integer, String, Text
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.domain.enums import ReviewStatus, TaskStatus
@@ -63,6 +73,9 @@ class VideoTask(Base, TimestampMixin):
     progress_message: Mapped[str | None] = mapped_column(String(200))
     retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     orientation: Mapped[str] = mapped_column(String(16), default="LANDSCAPE", nullable=False)
+    template_id: Mapped[str] = mapped_column(
+        String(64), default="battlegrounds_full_replay", nullable=False
+    )
     template_version: Mapped[str] = mapped_column(
         String(24), default="phase4-v1", nullable=False
     )
@@ -109,6 +122,7 @@ class VideoAsset(Base, TimestampMixin):
     description: Mapped[str | None] = mapped_column(Text)
     tags_json: Mapped[list[str]] = mapped_column(JSON, default=list, nullable=False)
     orientation: Mapped[str] = mapped_column(String(16), default="LANDSCAPE", nullable=False)
+    template_id: Mapped[str | None] = mapped_column(String(64))
     quality_report_json: Mapped[dict[str, Any]] = mapped_column(
         JSON, default=dict, nullable=False
     )
@@ -119,6 +133,63 @@ class VideoAsset(Base, TimestampMixin):
     quality_status: Mapped[str | None] = mapped_column(String(32))
 
     __table_args__ = (Index("ix_video_asset_review_status", "review_status"),)
+
+
+class VideoTemplate(Base, TimestampMixin):
+    """Per-profile override of an externalised render template."""
+
+    __tablename__ = "video_template"
+
+    id: Mapped[str] = mapped_column(
+        String(48), primary_key=True, default=lambda: new_id("vtpl")
+    )
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("user_profile.id", ondelete="CASCADE"), nullable=False
+    )
+    template_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), default="1.0.0", nullable=False)
+    config_json: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
+
+    __table_args__ = (
+        UniqueConstraint(
+            "profile_id", "template_id", name="uq_video_template_profile_template"
+        ),
+    )
+
+
+class VideoPlaybackPlan(Base, TimestampMixin):
+    """Saved speed-ramp plan for one session and template."""
+
+    __tablename__ = "video_playback_plan"
+
+    id: Mapped[str] = mapped_column(
+        String(48), primary_key=True, default=lambda: new_id("vplan")
+    )
+    profile_id: Mapped[str] = mapped_column(
+        ForeignKey("user_profile.id", ondelete="CASCADE"), nullable=False
+    )
+    session_id: Mapped[str] = mapped_column(
+        ForeignKey("game_session.id", ondelete="CASCADE"), nullable=False
+    )
+    template_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    template_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    config_hash: Mapped[str] = mapped_column(String(32), nullable=False)
+    strategy: Mapped[str] = mapped_column(String(32), nullable=False)
+    target_duration_ms: Mapped[int | None] = mapped_column(Integer)
+    source_duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    output_duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    reachable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    segments_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    warnings_json: Mapped[list[Any]] = mapped_column(JSON, default=list, nullable=False)
+    edited_at: Mapped[datetime | None] = mapped_column()
+
+    __table_args__ = (
+        UniqueConstraint(
+            "session_id", "template_id", name="uq_video_playback_plan_session_template"
+        ),
+        Index("ix_video_playback_plan_profile_session", "profile_id", "session_id"),
+    )
 
 
 class ReviewRecord(Base):

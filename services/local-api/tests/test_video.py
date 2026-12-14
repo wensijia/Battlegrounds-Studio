@@ -23,7 +23,7 @@ from app.video.timeline import (
 )
 
 
-def _make_source(path: Path, seconds: int = 4) -> Path:
+def _make_source(path: Path, seconds: int = 8) -> Path:
     subprocess.run(
         [
             "ffmpeg",
@@ -61,8 +61,18 @@ def _sha(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def _seed(container: object, source: Path) -> tuple[str, str, str]:
+def _seed(container: object, source: Path, duration_ms: int = 8000) -> tuple[str, str, str]:
     profile = container.profiles.ensure_default()  # type: ignore[attr-defined]
+    template = container.templates.get(  # type: ignore[attr-defined]
+        profile.id, "battlegrounds_full_replay"
+    )
+    config = template.template.model_dump(mode="json")
+    speed = config.setdefault("speed", {})
+    speed["enabled"] = False
+    speed["uniform"] = {"enabled": False, "speed": 2.0}
+    container.templates.save(  # type: ignore[attr-defined]
+        profile.id, "battlegrounds_full_replay", config
+    )
     with container.session_factory() as db:  # type: ignore[attr-defined]
         session = GameSession(
             profile_id=profile.id,
@@ -79,7 +89,7 @@ def _seed(container: object, source: Path) -> tuple[str, str, str]:
                 session_id=session.id,
                 source_path=str(source),
                 output_path=str(source),
-                duration_ms=4000,
+                duration_ms=duration_ms,
                 file_size=source.stat().st_size,
                 codec="h264",
                 resolution="640x360",
@@ -162,20 +172,35 @@ def test_full_match_render_and_quality(container, tmp_path: Path) -> None:
     container.videos.process_task(task.id)
     stored = container.videos.get_task(profile_id, task.id)
     assert stored.status == "COMPLETED", stored.error_message
-    assert stored.timeline_json["template"] == "FULL_MATCH"
+    assert stored.timeline_json["template"] == "battlegrounds_full_replay"
+    assert stored.template_id == "battlegrounds_full_replay"
+    assert [segment["kind"] for segment in stored.timeline_json["segments"]] == [
+        "OPENING",
+        "BODY",
+        "INTERACTION",
+        "OUTRO",
+    ]
     output = Path(stored.output_path or "")
     assert output.is_file()
     media = probe_media(output)
-    assert media["width"] == 1920 and media["height"] == 1080
+    assert media["width"] == 640 and media["height"] == 360
     assert media["has_audio"] is True
     assert media["video_codec"] == "h264"
+    assert media["duration_ms"] >= 19_000
     assert _sha(source) == before
 
     assets = container.videos.list_assets(profile_id, session_id=session_id)
     assert len(assets) == 1
     asset = assets[0]
     assert asset.quality_status in {"PASS", "WARN"}
+    assert asset.template_id == "battlegrounds_full_replay"
     assert asset.cover_path and Path(asset.cover_path).is_file()
+    checks = {check["name"]: check for check in asset.quality_report_json["checks"]}
+    assert checks["integrated_loudness"]["ok"] is True
+    assert checks["true_peak"]["ok"] is True
+    assert asset.quality_report_json["loudness"]["integrated_lufs"] == pytest.approx(
+        -14.0, abs=2.5
+    )
 
 
 def test_short_portrait_render(container, tmp_path: Path) -> None:
@@ -330,8 +355,8 @@ def test_ten_sources_render_full_matches(container, tmp_path: Path) -> None:
         output = Path(stored.output_path or "")
         assert output.is_file()
         media = probe_media(output)
-        assert media["width"] == 1920 and media["height"] == 1080
-        assert media["duration_ms"] >= 3000
+        assert media["width"] == 640 and media["height"] == 360
+        assert media["duration_ms"] >= 19_000
         rendered += 1
     assert rendered == 10
     assert _sha(base) == before

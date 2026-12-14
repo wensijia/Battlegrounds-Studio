@@ -88,11 +88,37 @@ Phase 3 writes candidate ranges to `highlight` (`profile_id`, `start_ms`,
 may set `EDITED`, `ACCEPTED` or `REJECTED`.
 
 Phase 4 uses `video_task` for render jobs: `task_type` (`FULL_MATCH`/`SHORT`/`COVER`),
-`orientation`, `template_version`, unique `idempotency_key`, `highlight_id`,
-`timeline_json`, `params_json`, `output_path`, `progress`, `progress_message`,
-`retry_count`, `cancel_requested` and error fields. `video_asset` stores the output
-path, duration, resolution, size, cover, orientation, `quality_status` and
-`quality_report_json`. `review_record` remains reserved for publishing approval.
+`orientation`, `template_id`, `template_version`, unique `idempotency_key`,
+`highlight_id`, `timeline_json`, `params_json`, `output_path`, `progress`,
+`progress_message`, `retry_count`, `cancel_requested` and error fields. For full
+matches `timeline_json` is a version `2.0` segment plan
+(OPENING/BODY/INTERACTION/OUTRO) plus resolved audio tracks and placeholders.
+`timeline_json` is a version 2.0 segment plan (OPENING/BODY/INTERACTION/OUTRO; with
+speed enabled the BODY is split into multiple segments carrying
+`source_start_ms/source_end_ms/speed/segment_type`) and embeds the `speed_plan`
+snapshot; `params_json` records the plan hash, strategy, target duration and
+estimated output length. `video_asset` stores the output path, duration, resolution, size, cover, orientation,
+`template_id`, `quality_status` and `quality_report_json`. `review_record` remains
+reserved for publishing approval.
+
+### `video_template`
+
+`id` (`vtpl_`), `profile_id`, `template_id`, `name`, `version`, `config_json`,
+timestamps; unique on `(profile_id, template_id)`. Built-in templates come from
+`services/local-api/templates/*.json`; this table only stores schema-validated
+per-profile overrides. Every row belongs to a profile. `config_json.speed` holds
+the speed policy (target duration, strategy, per-type defaults, protection
+context, idle thresholds and high-speed audio handling).
+
+### `video_playback_plan`
+
+`id` (`vplan_`), `profile_id`, `session_id`, `template_id`, `template_version`,
+`config_hash`, `strategy`, `target_duration_ms`, `source_duration_ms`,
+`output_duration_ms`, `reachable`, `segments_json`, `warnings_json`, `edited_at`
+and timestamps; unique on `(session_id, template_id)`. Stores the speed plan for
+one session and template. Manual speed edits and locks only touch this table and
+never write back to the template; `config_hash` marks a plan stale after template
+changes.
 
 ### `publish_account`, `publish_task`
 

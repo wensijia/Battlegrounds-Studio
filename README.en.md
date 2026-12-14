@@ -21,10 +21,25 @@ the game timeline to the recording. Everything stays on your machine.
   scoring and candidate segments that can be edited, accepted or rejected.
   First-place games are analyzed automatically; every session has a manual
   re-analysis action.
-- **Video production** — renders full matches and highlight shorts with FFmpeg in
-  landscape 1920x1080 or portrait 1080x1920, with ASS subtitles, loudness-normalized
-  audio and covers. Tasks persist with retry/cancel; outputs are QC-checked with
-  ffprobe before being written to `data/videos`.
+- **Video production** — the `battlegrounds_full_replay` template renders a pink
+  opening package, the complete match, a call to action, an outro and a fade to
+  black. Independent audio tracks (game audio / BGM A / BGM B / reserved voice) are
+  mixed and normalized to -14 LUFS with a two-pass measurement; BGM files are chosen
+  when rendering starts rather than stored in templates. NVENC is preferred
+  with an automatic x264 fallback. Highlight shorts keep portrait 1080x1920 and ASS
+  subtitles. Output resolution follows the source instead of upscaling low-resolution
+  recordings, and raw recordings stay read-only. Tasks persist with retry/cancel;
+  after a template edit the video library can re-render while keeping the old video;
+  outputs are QC-checked with ffprobe and EBU R128 before being written to
+  `data/videos`. The speed-planning engine splits the recording into contiguous
+  segments: key actions, combats and the final fight stay at 1x while normal
+  recruiting, thinking and waiting are accelerated (10-minute target by default);
+  the analysis page previews the timeline and allows per-segment speed/lock edits.
+- **Template management** — beyond the built-in template, create, edit and delete
+  custom editing templates in the app: opening, call to action, outro, HUD, audio
+  tracks and mix, loudness targets and output settings are stored per profile, and a
+  complete template JSON can be imported as a draft. Templates only affect future
+  renders; raw recordings stay untouched.
 - **Profiles** — up to 8 local profiles with isolated sessions and recordings.
 - **Recovery** — restarts mark open sessions/recordings `INTERRUPTED` instead of
   leaving them stuck.
@@ -40,9 +55,9 @@ the game timeline to the recording. Everything stays on your machine.
 - **Mock mode** — explicit `BGS_OBS__MODE=mock` produces real, playable test
   videos for development without OBS.
 
-Phase 4 implements FFmpeg timeline rendering, full-match/highlight shorts and
-covers. Not implemented yet: LLM commentary, TTS, and publishing. **No platform
-upload (including Bilibili) is supported.**
+Phase 4 implements templated full-match rendering, highlight shorts and covers.
+Not implemented yet: the silence-detection suggestion list, LLM commentary, TTS
+and publishing. **No platform upload (including Bilibili) is supported.**
 
 ## Screens
 
@@ -93,7 +108,7 @@ Power.log ──► tailer (byte offset) ──► parser ──► session + ev
 
 1. The agent notices the game process and rescans, because each launch creates a
    new `Logs\Hearthstone_<timestamp>\Power.log`.
-2. `CREATE_GAME` opens a session and starts recording.
+2. `CREATE_GAME` opens a session; OBS starts at the first live minion purchase, so hero selection is not part of the video.
 3. `GAME_ENDED` (or process exit) stops OBS, probes the file and links it to the
    session.
 4. A persisted byte offset means a restart resumes without replaying old games.

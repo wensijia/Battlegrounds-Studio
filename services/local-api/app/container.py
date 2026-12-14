@@ -21,9 +21,11 @@ from app.services.analysis_service import AnalysisService
 from app.services.config_service import ConfigService
 from app.services.dashboard_service import DashboardService
 from app.services.log_service import LogService
+from app.services.playback_plan_service import PlaybackPlanService
 from app.services.profile_service import ProfileService
 from app.services.session_service import SessionService
 from app.services.system_service import SystemService
+from app.services.template_service import TemplateService
 from app.video.service import VideoService
 
 logger = get_logger(__name__)
@@ -56,6 +58,8 @@ class AppContainer:
     sessions: SessionService
     analysis: AnalysisService
     videos: VideoService
+    templates: TemplateService
+    plans: PlaybackPlanService
     logs: LogService
     system: SystemService
     dashboard: DashboardService
@@ -80,7 +84,9 @@ def build_container(settings: Settings) -> AppContainer:
     config = ConfigService(session_factory, settings)
     sessions = SessionService(session_factory)
     analysis = AnalysisService(settings, layout, session_factory)
-    videos = VideoService(settings, layout, session_factory)
+    templates = TemplateService(session_factory)
+    plans = PlaybackPlanService(session_factory, templates)
+    videos = VideoService(settings, layout, session_factory, templates, plans)
     logs = LogService(settings)
     system = SystemService(settings, layout)
     recorder = Recorder(settings)
@@ -111,6 +117,8 @@ def build_container(settings: Settings) -> AppContainer:
         sessions=sessions,
         analysis=analysis,
         videos=videos,
+        templates=templates,
+        plans=plans,
         logs=logs,
         system=system,
         dashboard=dashboard,

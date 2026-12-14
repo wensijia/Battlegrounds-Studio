@@ -1,0 +1,275 @@
+{
+  "id": "battlegrounds_full_replay",
+  "name": "完整对局录播",
+  "version": "1.3.0",
+  "description": "一局完整酒馆战棋对局：固定机位全屏主体，粉色开场文字，互动引导与片尾，默认整体匀速，也可切换分段变速。",
+  "orientation": "LANDSCAPE",
+  "opening": {
+    "enabled": true,
+    "duration_ms": 4500,
+    "background": "game_frame",
+    "background_frame_ms": 0,
+    "background_color": "#0B0D11",
+    "dim": 0.42,
+    "blur": 3.0,
+    "block_offset_y": -40,
+    "fade_in_ms": 500,
+    "fade_out_ms": 400,
+    "brand_image": null,
+    "brand_position": "bottom-right",
+    "brand_width": 168,
+    "brand_opacity": 0.9,
+    "lines": [
+      {
+        "text": "{hero}",
+        "font": "Microsoft YaHei",
+        "size": 128,
+        "color": "#FF7AC8",
+        "bold": true,
+        "outline": 10,
+        "outline_color": "#FF1A1020",
+        "shadow": 6,
+        "shadow_color": "#B3000000",
+        "opacity": 1.0,
+        "line_spacing": 24,
+        "letter_spacing": 4,
+        "align": "center"
+      },
+      {
+        "text": "{rank_line} · {date}",
+        "font": "Microsoft YaHei",
+        "size": 54,
+        "color": "#FFF4FA",
+        "bold": false,
+        "outline": 6,
+        "outline_color": "#FF1A1020",
+        "shadow": 3,
+        "shadow_color": "#99000000",
+        "opacity": 0.96,
+        "line_spacing": 12,
+        "letter_spacing": 1,
+        "align": "center"
+      }
+    ]
+  },
+  "body": {
+    "scale_mode": "fit",
+    "background_color": "#000000",
+    "preserve_game_ui": true,
+    "allow_picture_in_picture": false,
+    "color_grade": false
+  },
+  "hud": {
+    "enabled": true,
+    "opacity": 0.5,
+    "position": "top-right",
+    "margin_px": 48,
+    "font": "Microsoft YaHei",
+    "size": 26,
+    "color": "#F4F4F4",
+    "outline": 0,
+    "fields": {
+      "nickname": true,
+      "date": true,
+      "match_no": true,
+      "brand": true
+    }
+  },
+  "interaction": {
+    "enabled": true,
+    "duration_ms": 1500,
+    "background": "last_frame",
+    "dim": 0.5,
+    "blur": 2.0,
+    "block_offset_y": 0,
+    "fade_in_ms": 260,
+    "fade_out_ms": 220,
+    "lines": [
+      {
+        "text": "感谢观看 · 喜欢的话记得点赞",
+        "font": "Microsoft YaHei",
+        "size": 64,
+        "color": "#FF7AC8",
+        "bold": true,
+        "outline": 7,
+        "outline_color": "#FF1A1020",
+        "shadow": 4,
+        "shadow_color": "#99000000",
+        "opacity": 1.0,
+        "line_spacing": 16,
+        "letter_spacing": 2,
+        "align": "center"
+      }
+    ]
+  },
+  "outro": {
+    "mode": "generated",
+    "asset_path": null,
+    "duration_ms": 5500,
+    "fade_out_ms": 900,
+    "hard_cut": true,
+    "dim": 0.35,
+    "lines": [
+      {
+        "text": "感谢观看",
+        "font": "Microsoft YaHei",
+        "size": 88,
+        "color": "#FF7AC8",
+        "bold": true,
+        "outline": 8,
+        "outline_color": "#FF1A1020",
+        "shadow": 5,
+        "shadow_color": "#99000000",
+        "opacity": 1.0,
+        "line_spacing": 20,
+        "letter_spacing": 3,
+        "align": "center"
+      },
+      {
+        "text": "{rank_line} · {date}",
+        "font": "Microsoft YaHei",
+        "size": 40,
+        "color": "#F0EDE6",
+        "bold": false,
+        "outline": 5,
+        "outline_color": "#FF1A1020",
+        "shadow": 3,
+        "shadow_color": "#99000000",
+        "opacity": 0.94,
+        "line_spacing": 12,
+        "letter_spacing": 1,
+        "align": "center"
+      },
+      {
+        "text": "BATTLEGROUNDS STUDIO",
+        "font": "Microsoft YaHei",
+        "size": 26,
+        "color": "#C9C3B8",
+        "bold": false,
+        "outline": 0,
+        "outline_color": "#FF000000",
+        "shadow": 0,
+        "shadow_color": "#00000000",
+        "opacity": 0.8,
+        "line_spacing": 10,
+        "letter_spacing": 6,
+        "align": "center"
+      }
+    ]
+  },
+  "audio": {
+    "target_lufs": -14.0,
+    "true_peak_db": -1.0,
+    "lra": 11.0,
+    "sample_rate": 48000,
+    "channels": 2,
+    "bitrate": "256k",
+    "tracks": [
+      {
+        "id": "game",
+        "kind": "source",
+        "enabled": true,
+        "path": null,
+        "volume": 1.0,
+        "start_ms": 0,
+        "end_ms": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "loop": false,
+        "ducking": false
+      },
+      {
+        "id": "bgm_a",
+        "kind": "bgm",
+        "enabled": false,
+        "path": null,
+        "volume": 0.24,
+        "start_ms": 0,
+        "end_ms": null,
+        "fade_in_ms": 1800,
+        "fade_out_ms": 2000,
+        "loop": true,
+        "ducking": true
+      },
+      {
+        "id": "bgm_b",
+        "kind": "bgm",
+        "enabled": false,
+        "path": null,
+        "volume": 0.24,
+        "start_ms": 0,
+        "end_ms": null,
+        "fade_in_ms": 2000,
+        "fade_out_ms": 2000,
+        "loop": true,
+        "ducking": true
+      },
+      {
+        "id": "voice",
+        "kind": "voice",
+        "enabled": false,
+        "path": null,
+        "volume": 1.0,
+        "start_ms": 0,
+        "end_ms": null,
+        "fade_in_ms": 0,
+        "fade_out_ms": 0,
+        "loop": false,
+        "ducking": false
+      }
+    ],
+    "ducking": {
+      "enabled": true,
+      "threshold": 0.05,
+      "ratio": 6.0,
+      "attack_ms": 200,
+      "release_ms": 600
+    }
+  },
+  "output": {
+    "container": "mp4",
+    "video_codec": "h264",
+    "encoder": "auto",
+    "fallback_encoder": "libx264",
+    "width": 1920,
+    "height": 1080,
+    "fps": 30,
+    "video_bitrate_mbps": 10.0,
+    "max_bitrate_mbps": 12.0,
+    "pixel_format": "yuv420p",
+    "fade_to_black_ms": 1000,
+    "allow_upscale": false
+  },
+  "speed": {
+    "enabled": false,
+    "uniform": {
+      "enabled": true,
+      "speed": 2.0
+    },
+    "strategy": "TARGET_DURATION",
+    "target_duration_ms": 600000,
+    "protect_key_events": true,
+    "protect_combats": true,
+    "context_before_ms": 3000,
+    "context_after_ms": 3000,
+    "thinking_after_ms": 12000,
+    "idle_after_ms": 30000,
+    "result_hold_ms": 8000,
+    "max_speed": 8.0,
+    "profiles": {
+      "key_recruit": 1.0,
+      "recruit": 2.0,
+      "thinking": 3.0,
+      "idle": 5.0,
+      "combat": 1.0,
+      "key_combat": 1.0,
+      "final_combat": 1.0,
+      "result": 1.0
+    },
+    "audio": {
+      "duck_from_speed": 3.0,
+      "duck_db": -6.0,
+      "mute_from_speed": 5.0
+    }
+  }
+}

@@ -73,6 +73,14 @@ export function formatPercent(value: number | null | undefined): string {
   return `${Math.round(value)}%`
 }
 
+export function formatClock(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || Number.isNaN(ms)) return '—'
+  const totalSeconds = Math.max(0, Math.round(ms / 1000))
+  const minutes = Math.floor(totalSeconds / 60)
+  const seconds = totalSeconds % 60
+  return `${minutes}:${String(seconds).padStart(2, '0')}`
+}
+
 export function relativeTime(iso: string | null | undefined): string {
   if (!iso) return '—'
   const date = new Date(iso)

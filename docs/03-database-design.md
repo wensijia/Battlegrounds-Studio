@@ -83,11 +83,32 @@ STOPPING → COMPLETED`，其中 `FAILED`、`INTERRUPTED` 和 `UNAVAILABLE` 为�
 `ACCEPTED` 或 `REJECTED`。
 
 阶段 4 使用 `video_task` 持久化渲染任务：`task_type`（`FULL_MATCH`/`SHORT`/`COVER`）、
-`orientation`、`template_version`、`idempotency_key`（唯一）、`highlight_id`、
-`timeline_json`、`params_json`、`output_path`、`progress`、`progress_message`、
-`retry_count`、`cancel_requested` 与错误字段。`video_asset` 保存成片文件路径、
-时长、分辨率、大小、封面、画面方向、`quality_status` 与
-`quality_report_json`。`review_record` 仍留待发布审批阶段。
+`orientation`、`template_id`、`template_version`、`idempotency_key`（唯一）、
+`highlight_id`、`timeline_json`、`params_json`、`output_path`、`progress`、
+`progress_message`、`retry_count`、`cancel_requested` 与错误字段。完整对局的
+`timeline_json` 是版本 `2.0` 的分段计划（OPENING/BODY/INTERACTION/OUTRO；启用变速时
+BODY 拆成多段并带 `source_start_ms/source_end_ms/speed/segment_type`），并内嵌
+`speed_plan` 快照；`params_json` 记录所选规划 hash、策略、目标时长与预计成片时长。
+`video_asset` 保存成片文件路径、时长、分辨率、大小、
+封面、画面方向、`template_id`、`quality_status` 与 `quality_report_json`。
+`review_record` 仍留待发布审批阶段。
+
+### `video_template`
+
+`id`（`vtpl_`）、`profile_id`、`template_id`、`name`、`version`、`config_json`、
+时间戳字段；`(profile_id, template_id)` 唯一。内置模板来自
+`services/local-api/templates/*.json`，该表只保存通过 schema 校验的档案级覆盖
+配置。每条记录都属于一个档案。`config_json.speed` 保存变速策略（目标时长、策略、
+各段默认倍速、保护缓冲、空闲阈值与高倍速音频处理）。
+
+### `video_playback_plan`
+
+`id`（`vplan_`）、`profile_id`、`session_id`、`template_id`、`template_version`、
+`config_hash`、`strategy`、`target_duration_ms`、`source_duration_ms`、
+`output_duration_ms`、`reachable`、`segments_json`、`warnings_json`、`edited_at`
+与时间戳；`(session_id, template_id)` 唯一。保存“某对局 + 某模板”的变速规划，
+人工改速与锁定只改这张表，不回写模板；`config_hash` 用于判断规划是否因模板变更而
+过期。
 
 ### `publish_account`、`publish_task`
 

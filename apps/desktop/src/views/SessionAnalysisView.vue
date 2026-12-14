@@ -3,12 +3,22 @@ import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import PageHeader from '../components/PageHeader.vue'
+import SpeedTimeline from '../components/SpeedTimeline.vue'
 import StatusPill from '../components/StatusPill.vue'
 import EmptyState from '../components/EmptyState.vue'
 import { ApiError, videoApi, analysisApi, sessionApi } from '../api'
-import type { Analysis, GameEvent, Highlight, SessionDetail } from '../api/types'
+import type {
+  Analysis,
+  GameEvent,
+  Highlight,
+  PlaybackPlan,
+  PlaybackWarning,
+  SessionDetail,
+  VideoTemplateSummary,
+} from '../api/types'
 import { useLabels } from '../i18n/labels'
 import { formatDateTime, formatDuration, formatTime } from '../utils/format'
+import { buildPlaybackRows, estimateOutputMs } from '../utils/timeline'
 
 const route = useRoute()
 const router = useRouter()
@@ -27,6 +37,46 @@ const savingId = ref<string | null>(null)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
 const edits = reactive<Record<string, { start: string; end: string }>>({})
+
+const DEFAULT_TEMPLATE = 'battlegrounds_full_replay'
+const templates = ref<VideoTemplateSummary[]>([])
+const planTemplateId = ref(DEFAULT_TEMPLATE)
+const bgmPathA = ref('')
+const bgmPathB = ref('')
+const plan = ref<PlaybackPlan | null>(null)
+
+function selectedBgmPaths(): string[] {
+  return [bgmPathA.value.trim(), bgmPathB.value.trim()].filter(Boolean)
+}
+const planBusy = ref(false)
+const planDirty = ref(false)
+const planNotice = ref<string | null>(null)
+const planError = ref<string | null>(null)
+const selectedSegment = ref<number | null>(null)
+
+const planRows = computed(() =>
+  plan.value ? buildPlaybackRows(plan.value.segments, plan.value.lead_in_ms) : [],
+)
+
+const planModeLabel = computed(() => {
+  if (!plan.value) return '—'
+  if (plan.value.strategy === 'UNIFORM_SPEED') {
+    return t('analysisView.planModeUniform')
+  }
+  if (
+    plan.value.strategy === 'CONTENT_FIRST'
+    || plan.value.strategy === 'TARGET_DURATION'
+  ) {
+    return t('analysisView.planModeSegmented')
+  }
+  return t('analysisView.planModeOriginal')
+})
+
+const estimatedMs = computed(() =>
+  plan.value
+    ? estimateOutputMs(planRows.value, plan.value.lead_in_ms, plan.value.tail_ms)
+    : 0,
+)
 
 const score = computed(() => Math.round(analysis.value?.highlight_score ?? 0))
 const segments = computed(() => analysis.value?.highlights ?? [])
@@ -79,6 +129,44 @@ function analysisTone(status: string): 'ok' | 'warn' | 'bad' | 'neutral' {
   return 'neutral'
 }
 
+async function fetchPlan(): Promise<PlaybackPlan | null> {
+  try {
+    return await videoApi.playbackPlan(sessionId.value, planTemplateId.value)
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) return null
+    throw err
+  }
+}
+
+async function loadTemplates(): Promise<void> {
+  try {
+    templates.value = await videoApi.templates()
+    const hasDefault = templates.value.some((item) => item.id === planTemplateId.value)
+    if (!hasDefault && templates.value[0]) {
+      planTemplateId.value = templates.value[0].id
+    }
+  } catch {
+    templates.value = []
+  }
+}
+
+async function refreshPlan(): Promise<void> {
+  planBusy.value = true
+  planError.value = null
+  planNotice.value = null
+  planDirty.value = false
+  selectedSegment.value = null
+  try {
+    plan.value = await fetchPlan()
+  } catch (err) {
+    plan.value = null
+    planError.value =
+      err instanceof ApiError ? err.message : t('analysisView.planSaveFailed')
+  } finally {
+    planBusy.value = false
+  }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
@@ -91,11 +179,131 @@ async function load(): Promise<void> {
     detail.value = nextDetail
     analysis.value = nextAnalysis
     timeline.value = nextTimeline
+    await loadTemplates()
+    plan.value = await fetchPlan()
+    planDirty.value = false
+    selectedSegment.value = null
     syncEdits(nextAnalysis.highlights)
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('analysisView.loadFailed')
   } finally {
     loading.value = false
+  }
+}
+
+async function generatePlan(): Promise<void> {
+  planBusy.value = true
+  planError.value = null
+  planNotice.value = null
+  try {
+    plan.value = await videoApi.generatePlaybackPlan(
+      sessionId.value,
+      planTemplateId.value,
+    )
+    planDirty.value = false
+    selectedSegment.value = null
+    planNotice.value = t('analysisView.planGenerated')
+  } catch (err) {
+    planError.value =
+      err instanceof ApiError ? err.message : t('analysisView.planSaveFailed')
+  } finally {
+    planBusy.value = false
+  }
+}
+
+async function savePlan(): Promise<boolean> {
+  if (!plan.value) return false
+  planBusy.value = true
+  planError.value = null
+  planNotice.value = null
+  try {
+    plan.value = await videoApi.savePlaybackPlan(
+      sessionId.value,
+      plan.value.template_id,
+      plan.value.segments.map((segment) => ({
+        source_start_ms: segment.source_start_ms,
+        source_end_ms: segment.source_end_ms,
+        speed: segment.speed,
+        locked: segment.locked,
+      })),
+    )
+    planDirty.value = false
+    planNotice.value = t('analysisView.planSaved')
+    return true
+  } catch (err) {
+    planError.value =
+      err instanceof ApiError ? err.message : t('analysisView.planSaveFailed')
+    return false
+  } finally {
+    planBusy.value = false
+  }
+}
+
+function setSpeed(index: number, value: number): void {
+  if (!plan.value) return
+  const segment = plan.value.segments[index]
+  if (!segment || segment.protected) return
+  segment.speed = Math.min(8, Math.max(0.5, Number(value) || 0.5))
+  planDirty.value = true
+}
+
+function toggleLock(index: number): void {
+  if (!plan.value) return
+  const segment = plan.value.segments[index]
+  if (!segment || segment.protected) return
+  segment.locked = !segment.locked
+  planDirty.value = true
+}
+
+function warningText(warning: PlaybackWarning): string {
+  const detail = warning.detail ?? {}
+  switch (warning.code) {
+    case 'TARGET_UNREACHABLE_PROTECTED':
+      return t('analysisView.warnUnreachable', {
+        estimated: formatDuration(Number(detail.estimated_ms ?? 0)),
+        target: formatDuration(Number(detail.target_ms ?? 0)),
+      })
+    case 'TARGET_BELOW_MINIMUM':
+      return t('analysisView.warnBelowMinimum', {
+        target: formatDuration(Number(detail.target_ms ?? 0)),
+      })
+    case 'TARGET_ABOVE_NATURAL':
+      return t('analysisView.warnAboveNatural', {
+        estimated: formatDuration(Number(detail.natural_ms ?? 0)),
+      })
+    case 'TARGET_OVERSHOOT_MANUAL':
+      return t('analysisView.warnManual', {
+        estimated: formatDuration(Number(detail.estimated_ms ?? 0)),
+        target: formatDuration(Number(detail.target_ms ?? 0)),
+      })
+    case 'SEGMENTS_MERGED':
+      return t('analysisView.warnMerged', { count: Number(detail.segments ?? 0) })
+    default:
+      return warning.code
+  }
+}
+
+async function generateFullFromPlan(): Promise<void> {
+  if (!plan.value) return
+  generating.value = 'plan'
+  error.value = null
+  try {
+    if (planDirty.value) {
+      const saved = await savePlan()
+      if (!saved) return
+    }
+    await videoApi.create({
+      session_id: sessionId.value,
+      task_type: 'FULL_MATCH',
+      orientation: 'LANDSCAPE',
+      template_id: plan.value.template_id,
+      bgm_paths: selectedBgmPaths(),
+    })
+    await router.push('/videos')
+  } catch (err) {
+    error.value = err instanceof ApiError ? err.message : t('detail.generateFailed')
+  } finally {
+    generating.value = null
   }
 }
 
@@ -241,6 +449,160 @@ onMounted(() => {
           </dd>
         </div>
       </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2>{{ t('analysisView.speedTitle') }}</h2>
+        <span class="spacer" />
+        <select
+          v-if="templates.length > 1"
+          v-model="planTemplateId"
+          class="select"
+          style="width: auto"
+          :aria-label="t('analysisView.planTemplate')"
+          @change="refreshPlan"
+        >
+          <option v-for="item in templates" :key="item.id" :value="item.id">
+            {{ item.name }}
+          </option>
+        </select>
+        <StatusPill
+          v-if="plan"
+          :label="plan.reachable ? t('analysisView.planOk') : t('analysisView.planUnreachable')"
+          :tone="plan.reachable ? 'ok' : 'warn'"
+        />
+        <button
+          class="btn btn-sm"
+          type="button"
+          :disabled="planBusy"
+          @click="generatePlan"
+        >
+          {{ plan ? t('analysisView.planRecalculate') : t('analysisView.planGenerate') }}
+        </button>
+      </div>
+
+      <p v-if="planError" class="notice notice-error">{{ planError }}</p>
+      <p v-if="planNotice" class="notice">{{ planNotice }}</p>
+      <p v-if="plan?.stale" class="notice notice-warn">
+        {{ t('analysisView.planStale') }}
+      </p>
+      <p v-if="!plan" class="muted small">{{ t('analysisView.planEmpty') }}</p>
+
+      <template v-else>
+        <div class="row wrap plan-summary">
+          <span>{{ t('analysisView.planMode') }} <strong>{{ planModeLabel }}</strong></span>
+          <span>{{ t('analysisView.planSource') }} <strong>{{ formatDuration(plan.source_duration_ms) }}</strong></span>
+          <span>{{ t('analysisView.planEstimate') }} <strong>{{ formatDuration(estimatedMs) }}</strong></span>
+          <span>
+            {{ t('analysisView.planTarget') }}
+            <strong>{{ plan.target_duration_ms ? formatDuration(plan.target_duration_ms) : t('analysisView.planNoTarget') }}</strong>
+          </span>
+        </div>
+
+        <ul v-if="plan.warnings.length" class="plan-warnings">
+          <li v-for="(warning, index) in plan.warnings" :key="`${warning.code}-${index}`">
+            {{ warningText(warning) }}
+          </li>
+        </ul>
+
+        <SpeedTimeline
+          :segments="plan.segments"
+          :selected="selectedSegment"
+          @select="selectedSegment = $event"
+        />
+
+        <div class="plan-table">
+          <table class="table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>{{ t('analysisView.planType') }}</th>
+                <th>{{ t('analysisView.planSourceRange') }}</th>
+                <th>{{ t('analysisView.planOutputRange') }}</th>
+                <th class="num">{{ t('analysisView.planSpeed') }}</th>
+                <th>{{ t('analysisView.planLock') }}</th>
+                <th>{{ t('analysisView.planReason') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="row in planRows"
+                :key="row.index"
+                :class="{ selected: selectedSegment === row.index }"
+                @click="selectedSegment = row.index"
+              >
+                <td class="muted">{{ row.index + 1 }}</td>
+                <td>
+                  <StatusPill
+                    :label="labels.segmentType(row.segment_type)"
+                    :tone="row.protected ? 'warn' : 'neutral'"
+                    :dot="false"
+                  />
+                </td>
+                <td class="mono small">{{ clock(row.source_start_ms) }}–{{ clock(row.source_end_ms) }}</td>
+                <td class="mono small">{{ clock(row.local_start_ms) }}–{{ clock(row.local_end_ms) }}</td>
+                <td class="num">
+                  <input
+                    class="input plan-speed"
+                    type="number"
+                    min="1"
+                    max="8"
+                    step="0.1"
+                    :value="row.speed"
+                    :disabled="row.protected || planBusy"
+                    @change="setSpeed(row.index, Number(($event.target as HTMLInputElement).value))"
+                  />
+                </td>
+                <td>
+                  <label class="checkbox inline">
+                    <input
+                      type="checkbox"
+                      :checked="row.locked"
+                      :disabled="row.protected || planBusy"
+                      @change="toggleLock(row.index)"
+                    />
+                    <span>{{ t('analysisView.planLockShort') }}</span>
+                  </label>
+                </td>
+                <td class="muted small">
+                  {{ row.protection_reason ?? row.speed_reason }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="plan-bgm-a">{{ t('analysisView.bgmA') }}</label>
+            <input id="plan-bgm-a" v-model="bgmPathA" class="input mono" type="text" />
+          </div>
+          <div class="field">
+            <label for="plan-bgm-b">{{ t('analysisView.bgmB') }}</label>
+            <input id="plan-bgm-b" v-model="bgmPathB" class="input mono" type="text" />
+          </div>
+        </div>
+        <p class="muted small">{{ t('analysisView.bgmHint') }}</p>
+        <div class="row">
+          <button
+            class="btn"
+            type="button"
+            :disabled="planBusy || !planDirty"
+            @click="savePlan"
+          >
+            {{ t('analysisView.planSave') }}
+          </button>
+          <button
+            class="btn btn-primary"
+            type="button"
+            :disabled="generating !== null || planBusy"
+            @click="generateFullFromPlan"
+          >
+            {{ t('analysisView.planRender') }}
+          </button>
+        </div>
+      </template>
     </section>
 
     <div class="split">
@@ -450,5 +812,45 @@ onMounted(() => {
   border-radius: 999px;
   color: var(--text);
   background: var(--surface-2);
+}
+
+.plan-summary {
+  gap: 18px;
+  margin: 12px 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.plan-warnings {
+  margin: 0 0 12px;
+  padding-left: 18px;
+  color: var(--red);
+  font-size: 12px;
+}
+
+.plan-table {
+  margin: 12px 0;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.plan-table .table th {
+  position: sticky;
+  top: 0;
+}
+
+.plan-table tr.selected {
+  background: var(--accent-soft);
+}
+
+.plan-speed {
+  width: 84px;
+  padding: 4px 6px;
+}
+
+.small {
+  font-size: 12px;
 }
 </style>

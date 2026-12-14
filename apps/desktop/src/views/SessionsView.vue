@@ -19,20 +19,32 @@ const total = ref(0)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const filter = ref('')
-const pageSize = 25
+const PAGE_SIZES = [25, 50, 100]
+const PAGE_SIZE_KEY = 'bgs.sessionPageSize'
+const pageSize = ref(readPageSize())
 const page = ref(0)
 const deleting = ref<string | null>(null)
 const pendingDelete = ref<SessionSummary | null>(null)
 const deleteOpen = ref(false)
 const deleteFiles = ref(false)
 
+function readPageSize(): number {
+  try {
+    const stored = Number(window.localStorage.getItem(PAGE_SIZE_KEY))
+    if (PAGE_SIZES.includes(stored)) return stored
+  } catch {
+    // Storage may be unavailable; fall back to the default page size.
+  }
+  return 25
+}
+
 const statusOptions = ['COMPLETED', 'RECORDING', 'FAILED', 'INTERRUPTED', 'UNAVAILABLE']
 
-const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize)))
+const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
 const rangeLabel = computed(() => {
   if (!total.value) return t('sessions.noSessions')
-  const start = page.value * pageSize + 1
-  const end = Math.min((page.value + 1) * pageSize, total.value)
+  const start = page.value * pageSize.value + 1
+  const end = Math.min((page.value + 1) * pageSize.value, total.value)
   return t('sessions.range', { start, end, total: total.value })
 })
 
@@ -55,8 +67,8 @@ async function load(): Promise<void> {
   error.value = null
   try {
     const result = await sessionApi.list({
-      limit: pageSize,
-      offset: page.value * pageSize,
+      limit: pageSize.value,
+      offset: page.value * pageSize.value,
       recording_status: filter.value || undefined,
     })
     sessions.value = result.items
@@ -83,6 +95,19 @@ function changePage(delta: number): void {
   const next = Math.min(Math.max(page.value + delta, 0), pageCount.value - 1)
   if (next === page.value) return
   page.value = next
+  void load()
+}
+
+function changePageSize(value: string): void {
+  const size = Number(value)
+  if (!PAGE_SIZES.includes(size) || size === pageSize.value) return
+  pageSize.value = size
+  page.value = 0
+  try {
+    window.localStorage.setItem(PAGE_SIZE_KEY, String(size))
+  } catch {
+    // Persisting the preference is best-effort.
+  }
   void load()
 }
 
@@ -151,7 +176,7 @@ onMounted(() => {
 
   <div v-if="error" class="notice notice-error">{{ error }}</div>
 
-  <div v-if="loading" class="stack">
+  <div v-if="loading && !sessions.length" class="stack">
     <div v-for="n in 4" :key="n" class="skeleton" />
   </div>
 
@@ -169,7 +194,7 @@ onMounted(() => {
   </EmptyState>
 
   <template v-else>
-    <div class="table-wrap">
+    <div class="table-wrap" :style="{ opacity: loading ? 0.55 : 1 }">
       <table class="table">
         <thead>
           <tr>
@@ -224,7 +249,21 @@ onMounted(() => {
     </div>
 
     <div class="row" style="justify-content: space-between">
-      <span class="faint">{{ rangeLabel }}</span>
+      <div class="row">
+        <span class="faint">{{ rangeLabel }}</span>
+        <label for="sessions-page-size" class="faint" style="font-size: 12px">
+          {{ t('sessions.perPage') }}
+        </label>
+        <select
+          id="sessions-page-size"
+          class="select"
+          style="width: auto"
+          :value="pageSize"
+          @change="changePageSize(($event.target as HTMLSelectElement).value)"
+        >
+          <option v-for="size in PAGE_SIZES" :key="size" :value="size">{{ size }}</option>
+        </select>
+      </div>
       <div class="row">
         <button class="btn btn-sm" type="button" :disabled="page === 0" @click="changePage(-1)">
           {{ t('common.previous') }}

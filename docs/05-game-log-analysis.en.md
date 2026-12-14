@@ -161,8 +161,10 @@ converted to UTC. If the resulting time is more than two hours in the future
 
 ## Session mapping
 
-- `GAME_STARTED` opens a `game_session` with `source=LOG`, `confidence=0.9` and
-  starts the recorder.
+- `GAME_STARTED` opens a `game_session` with `source=LOG`, `confidence=0.9` and a
+  pending recording. In log mode OBS starts on the first non-snapshot
+  `MINION_PURCHASED`; if that never arrives the session closes with a
+  never-started recording.
 - `GAME_ENDED` keeps recording until `LoadingScreen.log` reports the
   `GAMEPLAY → BACON` scene unload, then stops one second after the player leaves
   the board. If that log is unavailable, `capture_post_game_max_wait_seconds`
@@ -190,6 +192,9 @@ for shared machines. Never publish raw logs.
   the UI says "selection: unknown".
 - Combat: `COMBAT_WON`/`COMBAT_LOST`/`COMBAT_TIED` are not emitted. Health and
   armor deltas are situation statistics, not proof of a combat result.
+- The log has no reliable "hero selection locked" marker. Recording uses the
+  first live, non-snapshot `MINION_PURCHASED` as a best-effort boundary; historic
+  purchases replayed after a late attach do not trigger recording.
 - Hearthstone log format is not a stable public API; patterns can change between
   builds. The version string exists so future parsers can coexist.
 - `Power.log` can be large during a long session (tens of MB). The tailer is

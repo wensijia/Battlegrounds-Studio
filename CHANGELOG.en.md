@@ -5,6 +5,198 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.1] - 2026-12-14
+
+### Fixed
+
+- Fixed rendering failing when the `game` track is disabled and no BGM is selected: a pure-silence mix made `loudnorm` measure `-inf`, causing the second pass to fail. Expected silence now skips loudness normalization and loudness QC while still producing a silent AAC track.
+- Added a regression test for silent videos: task completion, audio-stream presence and a `PASS` QC result.
+
+## [0.12.0] - 2026-12-14
+
+### Added
+
+- The video library now offers a Re-render action for generated full matches. It forces a new task from the current template configuration while keeping the old video and user files intact.
+- Full-match render idempotency now includes a template configuration hash. After a template change, triggering rendering again creates a new task instead of reusing the old one even without an explicit force flag.
+
+### Tests
+
+- Added an API test for a template change creating a new task, plus type checks and a production build for the new action.
+
+## [0.11.0] - 2026-12-14
+
+### Added
+
+- BGM selection moved from templates to render time: a render request can carry up to two absolute BGM paths mapped to `bgm_a`/`bgm_b`; templates now only keep volume, fades and ducking. BGM inputs were added to both full-match render entry points on the session detail and analysis pages.
+- Log-based recording now starts lazily: `GAME_STARTED` creates the session and pending recording, while OBS starts on the first non-snapshot minion purchase. Process fallback without logs still records immediately. Analysis timelines exclude pre-recording events such as hero selection.
+
+### Fixed
+
+- Render idempotency no longer includes plan generation time, so identical inputs reuse one task; changing BGM paths creates a new task.
+
+## [0.10.0] - 2026-12-13
+
+### Added
+
+- Added a uniform speed mode to template speed policies, mutually exclusive with segmented speed. When enabled, the whole game body is rendered at one configurable speed with all footage preserved; opening and outro durations are unchanged and target-duration solving is not used.
+- Uniform speed is stored in `speed.uniform.enabled` and `speed.uniform.speed`; the built-in template is now version `1.3.0`. Template changes mark saved plans `stale` and require recalculation.
+- The analysis page now shows the active plan mode. Uniform plans contain one BODY segment and still support manual speed/lock edits that never write back to the template.
+- Templates now enable uniform speed by default and list it first; the card shows only the inputs belonging to the selected mode while keeping the two modes mutually exclusive.
+
+### Tests
+
+- Added tests for uniform planning, mode exclusivity, manual speed bounds, and API summary/plan responses.
+
+## [0.9.1] - 2026-12-13
+
+### Fixed
+
+- Fixed FFmpeg failing to start on Windows (`WinError 206: filename or extension is
+  too long`): a 120-segment speed plan produced a `-filter_complex` graph of about
+  32,405 characters, exceeding the 32,767-character Windows command-line limit once
+  other arguments were added. Graphs longer than 16,000 characters are now written
+  to `work_dir/filter_complex.txt` and passed with `-filter_complex_script`; the
+  loudness measurement graph uses `measure-filter.txt` the same way, while short
+  graphs stay inline.
+- Added a regression test that forces the script path through a real render and
+  asserts both script files are produced.
+
+## [0.9.0] - 2026-12-13
+
+### Added
+
+- Speed Planning Engine: reads the Phase 3 event timeline and splits the full match
+  into contiguous segments by type (key recruit 1.0x, normal recruit 2.0x, long
+  thinking 3.0x, no-op waiting 5.0x, combats and the final fight 1.0x, combat result
+  1.0–1.5x). Key actions keep a configurable context window and no gameplay is
+  removed.
+- Template `speed` policy: target duration (10 minutes by default),
+  `CONTENT_FIRST`/`TARGET_DURATION`, per-type speeds and bounds, maximum speed,
+  event protection, thinking/idle thresholds and high-speed game-audio handling;
+  the Templates page gains a “Speed policy” card.
+- Playback-plan API and `video_playback_plan` table:
+  `GET/POST/PUT /sessions/{id}/playback-plan`, stored per session and template.
+  Manual speed edits and 1.0x locks only affect that plan; template changes return
+  `stale` and require regeneration.
+- Analysis page “Speed timeline”: estimated/target duration, warnings, segment bar,
+  per-segment speed and lock, save, and render the full match from the plan.
+- FFmpeg segmented speed-up: video `trim + setpts` with dynamic concat, game audio
+  `atrim + atempo` (pitch preserved) and matching concat, BGM on the output
+  timeline. Single encode pass, NVENC retained, QC uses the sped-up duration.
+
+### Changed
+
+- Full-match tasks reuse the saved plan (computing and saving one when absent) and
+  snapshot it into `timeline_json`; the plan hash is part of the idempotency key, so
+  re-rendering after an edit creates a new task.
+- The built-in template moves to `1.2.0`; templates without `speed` keep speed-up
+  disabled and behave as before.
+
+### Tests
+
+- Added `tests/test_speed_plan.py` (12 cases), `tests/test_playback_plan_api.py`
+  (3 cases) and a speed-ramp render case; 102 backend tests pass, ruff and mypy are
+  clean. Frontend typecheck, lint, vitest (9 cases) and build pass. The three-recording
+  manual acceptance checklist lives in `docs/09-test-plan.md`.
+
+## [0.8.2] - 2026-12-12
+
+### Fixed
+
+- Templates: the template description is now a full-width multi-line field (three
+  rows, vertically resizable) instead of a narrow half-column input.
+
+## [0.8.1] - 2026-12-12
+
+### Fixed
+
+- Full-match renders no longer fail the true-peak check (`QC failed: true_peak`).
+  The root cause was AAC quantisation overshoot at 192 kbps on dense game audio:
+  the encoded true peak measured about 2 dB above the pre-encode signal even after
+  `loudnorm` hit -1 dBTP. The template now defaults to 256 kbps AAC and a safety
+  `alimiter` with 1.5 dB of headroom follows `loudnorm`. Re-rendering the same
+  30-minute 2560x1440@60 recording produced -1.5 dBTP at -15.4 LUFS and passed QC.
+- Quality-check failures now name the failing check with its measured value (e.g.
+  `true_peak (-0.2 dBTP vs -1.0)`) and log a `video_qc_result` event for diagnosis.
+
+### Changed
+
+- Render task progress nodes follow the UI language (queued, preparing assets,
+  timeline ready, encoding, finalizing); the database keeps stable English progress
+  codes so the English UI is unchanged.
+
+## [0.8.0] - 2026-12-12
+
+### Added
+
+- Template management page (`/templates`) with a sidebar entry: lists built-in and
+  custom templates per profile and edits the opening, call to action, outro, HUD,
+  audio tracks and mix, loudness targets and output settings. Supports creating a
+  new template, saving a copy of an existing one and discarding changes.
+- `DELETE /api/v1/videos/templates/{id}` removes the profile configuration. When a
+  built-in template with the same id exists the profile falls back to it, otherwise
+  the custom template is deleted. Template summaries gained a `builtin` flag to tell
+  a profile override apart from a purely custom template.
+- Advanced JSON import: paste a complete template JSON, validate it, load it as a
+  draft and save. This prepares the path for turning reference-video analysis into a
+  template. The page states that reference-video analysis is still planned: this
+  version never analyses videos automatically and never copies third-party footage
+  or music into a template.
+- The full-match action on a session now offers a template picker: custom templates
+  render through the same pipeline, always landscape, with
+  `battlegrounds_full_replay` still the default.
+- Sessions list page size is selectable (25 / 50 / 100) and remembered locally;
+  paging and filtering keep the current table instead of flashing the skeleton.
+
+### Changed
+
+- A template id is immutable after creation, and a new template is only written to
+  the profile after schema validation and an explicit save.
+- Templates are no longer API-only: custom templates and built-in overrides use the
+  same validation and persistence path.
+
+### Tests
+
+- Added cases for custom template creation/deletion, built-in fallback and schema
+  validation; 86 backend tests pass, mypy and ruff are clean.
+- Frontend typecheck, lint, unit tests and build pass.
+
+## [0.7.0] - 2026-12-12
+
+### Added
+
+- `battlegrounds_full_replay` full-match template: pink opening text package, the
+  complete match body, a call to action, outro material and a fade to black. Every
+  duration and style comes from
+  `services/local-api/templates/battlegrounds_full_replay.json`.
+- Template management: `GET/PUT /api/v1/videos/templates` stores schema-validated
+  per-profile overrides; new `video_template` table plus
+  `video_task.template_id` and `video_asset.template_id`.
+- Independent audio tracks: game audio, BGM A, BGM B and a reserved AI voice track,
+  each with volume, start/end and fades; overlapping BGM provides switching and
+  `sidechaincompress` ducks the music under game audio. Two-pass `loudnorm` reaches
+  -14 LUFS with true peak at -1 dBTP, AAC 48kHz 192kbps.
+- Low-presence HUD watermark (nickname, date, match number, brand), fully disableable.
+- `h264_nvenc` is preferred with an automatic `libx264` fallback; output resolution
+  follows the source and never upscales 720p/360p material into 1080p.
+- The video library lists available templates with opening/call-to-action/outro
+  durations and loudness targets, and each asset shows the template that made it.
+
+### Changed
+
+- Full matches are always 16:9 landscape; portrait is reserved for highlight shorts.
+- Full matches no longer overlay event subtitles by default so the game screen stays
+  unobstructed.
+- QC now also checks sample rate, AAC, integrated loudness and true peak.
+
+### Tests
+
+- Added `tests/test_full_replay.py` (12 cases) covering no-upscale sizing,
+  profile-scoped template overrides and validation, segment durations and audio
+  graph, BGM + image outro rendering, two overlapping BGM tracks, video outro,
+  loudness/peak, fade to black, independent track mute and the template API.
+- 83 backend tests pass; frontend typecheck, lint and unit tests pass.
+
 ## [0.6.3] - 2026-12-12
 
 ### Fixed

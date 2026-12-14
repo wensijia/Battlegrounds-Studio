@@ -16,15 +16,20 @@ import type {
   LogsPayload,
   ObsPasswordResult,
   ObsTestResult,
+  PlaybackPlan,
   Profile,
   ProfileList,
   Recording,
+  ReplayTemplate,
   RuntimeConfig,
   SessionDetail,
   SessionSummary,
   VideoAsset,
   VideoTask,
   VideoTaskList,
+  VideoTemplateDeleteResult,
+  VideoTemplateDetail,
+  VideoTemplateSummary,
 } from './types'
 
 export const healthApi = {
@@ -145,13 +150,60 @@ export const videoApi = {
     session_id: string
     task_type: 'FULL_MATCH' | 'SHORT'
     orientation: 'LANDSCAPE' | 'PORTRAIT'
+    template_id?: string
     highlight_id?: string | null
+    bgm_paths?: string[]
     force?: boolean
   }) {
     return request<VideoTask>('/videos/tasks', {
       method: 'POST',
       body: payload,
     })
+  },
+  templates() {
+    return request<VideoTemplateSummary[]>('/videos/templates')
+  },
+  template(id: string) {
+    return request<VideoTemplateDetail>(`/videos/templates/${encodeURIComponent(id)}`)
+  },
+  saveTemplate(id: string, template: ReplayTemplate) {
+    return request<VideoTemplateDetail>(`/videos/templates/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: template,
+    })
+  },
+  deleteTemplate(id: string) {
+    return request<VideoTemplateDeleteResult>(
+      `/videos/templates/${encodeURIComponent(id)}`,
+      { method: 'DELETE' },
+    )
+  },
+  playbackPlan(sessionId: string, templateId: string) {
+    const query = `?template_id=${encodeURIComponent(templateId)}`
+    return request<PlaybackPlan>(
+      `/sessions/${encodeURIComponent(sessionId)}/playback-plan${query}`,
+    )
+  },
+  generatePlaybackPlan(sessionId: string, templateId: string) {
+    return request<PlaybackPlan>(
+      `/sessions/${encodeURIComponent(sessionId)}/playback-plan`,
+      { method: 'POST', body: { template_id: templateId } },
+    )
+  },
+  savePlaybackPlan(
+    sessionId: string,
+    templateId: string,
+    segments: Array<{
+      source_start_ms: number
+      source_end_ms: number
+      speed: number
+      locked: boolean
+    }>,
+  ) {
+    return request<PlaybackPlan>(
+      `/sessions/${encodeURIComponent(sessionId)}/playback-plan`,
+      { method: 'PUT', body: { template_id: templateId, segments } },
+    )
   },
   tasks(sessionId?: string) {
     const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''

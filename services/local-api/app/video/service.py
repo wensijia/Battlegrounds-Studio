@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.analysis.speed_plan import PlaybackPlan, plan_config_hash
 from app.core.config import Settings
 from app.core.errors import ConflictError, NotFoundError, ValidationError
 from app.core.logging import get_logger
@@ -23,13 +24,30 @@ from app.domain.enums import (
 )
 from app.models.base import utcnow
 from app.models.game import GameEvent, GameSession, Recording
+from app.models.profile import UserProfile
 from app.models.video import Highlight, VideoAsset, VideoTask
+from app.services.playback_plan_service import PlaybackPlanService
+from app.services.template_service import TemplateService
 from app.video.cover import render_cover
-from app.video.ffmpeg import RenderCancelled, render
+from app.video.encoder import EncoderSelector
+from app.video.ffmpeg import ProgressCallback, RenderCancelled, render
 from app.video.qc import QualityCheckError, quality_report
+from app.video.replay import (
+    ReplayPlan,
+    build_replay_plan,
+    prepare_replay_assets,
+    render_replay,
+)
+from app.video.style import (
+    AUDIO_SUFFIXES,
+    FULL_REPLAY_TEMPLATE_ID,
+    LEGACY_FULL_TEMPLATE_ID,
+    ReplayTemplate,
+    resolve_media_path,
+)
 from app.video.subtitles import write_ass
 from app.video.templates import build_timeline, cover_meta
-from app.video.timeline import SourceSpec, TimelineDocument
+from app.video.timeline import ClipSpec, SourceSpec, TimelineDocument
 
 logger = get_logger(__name__)
 
@@ -41,12 +59,84 @@ def _idempotency_key(
     task_type: VideoTaskType,
     orientation: RenderOrientation,
     highlight_id: str | None,
+    template_id: str,
+    plan_hash: str | None = None,
+    bgm_hash: str | None = None,
+    template_hash: str | None = None,
 ) -> str:
-    return f"render:{session_id}:{task_type.value}:{orientation.value}:{highlight_id or 'auto'}"
+    key = (
+        f"render:{session_id}:{task_type.value}:{orientation.value}:"
+        f"{highlight_id or 'auto'}:{template_id}"
+    )
+    if template_hash:
+        key += f":tpl{template_hash[:12]}"
+    if plan_hash:
+        key += f":{plan_hash[:12]}"
+    if bgm_hash:
+        key += f":bgm{bgm_hash[:12]}"
+    return key
+
+
+def _validate_bgm_paths(
+    bgm_paths: list[str], task_type: VideoTaskType
+) -> list[str]:
+    if not bgm_paths:
+        return []
+    if task_type != VideoTaskType.FULL_MATCH:
+        raise ValidationError(
+            "BGM selection is only supported for full-match rendering",
+            code="BGM_NOT_SUPPORTED",
+        )
+    resolved: list[str] = []
+    for raw in bgm_paths:
+        try:
+            resolved.append(str(resolve_media_path(raw, AUDIO_SUFFIXES)))
+        except ValueError as exc:
+            raise ValidationError(str(exc), code="AUDIO_TRACK_MISSING") from exc
+    return resolved
+
+
+def _with_bgm_paths(template: ReplayTemplate, bgm_paths: list[str]) -> ReplayTemplate:
+    """Apply render-time BGM choices to a copy of the template."""
+    if not bgm_paths:
+        return template
+    bgm_tracks = [track for track in template.audio.tracks if track.kind == "bgm"]
+    if len(bgm_paths) > len(bgm_tracks):
+        raise ValidationError(
+            "Template does not define enough BGM tracks", code="BGM_TRACKS_MISSING"
+        )
+    selected = {
+        track.id: path for track, path in zip(bgm_tracks, bgm_paths, strict=False)
+    }
+    tracks = []
+    for track in template.audio.tracks:
+        if track.id in selected:
+            tracks.append(
+                track.model_copy(
+                    update={"enabled": True, "path": selected[track.id]}
+                )
+            )
+        elif track.kind == "bgm":
+            tracks.append(track.model_copy(update={"enabled": False, "path": None}))
+        else:
+            tracks.append(track)
+    return template.model_copy(
+        update={"audio": template.audio.model_copy(update={"tracks": tracks})}
+    )
 
 
 def _safe_name(value: str) -> str:
     return "".join(ch if ch.isalnum() or ch in "-_" else "-" for ch in value)[:80]
+
+
+def _qc_failure_message(report: dict[str, Any]) -> str:
+    """Explain which quality checks failed and by how much."""
+    failed = [
+        f"{check['name']} ({check['detail']})"
+        for check in report["checks"]
+        if not check["ok"] and not check["warn_only"]
+    ]
+    return "QC failed: " + ", ".join(failed)
 
 
 class VideoService:
@@ -55,10 +145,15 @@ class VideoService:
         settings: Settings,
         layout: StorageLayout,
         session_factory: sessionmaker[Session],
+        templates: TemplateService,
+        plans: PlaybackPlanService,
     ) -> None:
         self._settings = settings
         self._layout = layout
         self._session_factory = session_factory
+        self._templates = templates
+        self._plans = plans
+        self._encoders = EncoderSelector()
         self._queue: asyncio.Queue[str] = asyncio.Queue()
         self._worker: asyncio.Task[None] | None = None
         self._cancelled: set[str] = set()
@@ -120,10 +215,51 @@ class VideoService:
         session_id: str,
         task_type: VideoTaskType,
         orientation: RenderOrientation,
+        template_id: str = FULL_REPLAY_TEMPLATE_ID,
         highlight_id: str | None = None,
+        bgm_paths: list[str] | None = None,
         force: bool = False,
     ) -> VideoTask:
-        key = _idempotency_key(session_id, task_type, orientation, highlight_id)
+        resolved_bgm_paths = _validate_bgm_paths(list(bgm_paths or []), task_type)
+        playback_plan: PlaybackPlan | None = None
+        if task_type == VideoTaskType.FULL_MATCH:
+            if orientation != RenderOrientation.LANDSCAPE:
+                raise ValidationError(
+                    "完整对局模板固定为 16:9 横屏", code="TEMPLATE_ORIENTATION_MISMATCH"
+                )
+            resolved = self._templates.get(profile_id, template_id)
+            template_id = resolved.template.id
+            template_version = resolved.template.version
+            if resolved.template.speed.active:
+                playback_plan = self._ensure_playback_plan(
+                    profile_id, session_id, template_id
+                )
+        else:
+            template_id = "phase4-highlight-v1"
+            template_version = "phase4-v1"
+        plan_hash = None
+        if playback_plan is not None:
+            payload = playback_plan.model_dump(mode="json")
+            payload.pop("generated_at", None)
+            plan_hash = plan_config_hash(payload)
+        template_hash = (
+            plan_config_hash(resolved.template.model_dump(mode="json"))
+            if task_type == VideoTaskType.FULL_MATCH
+            else None
+        )
+        bgm_hash = (
+            plan_config_hash(resolved_bgm_paths) if resolved_bgm_paths else None
+        )
+        key = _idempotency_key(
+            session_id,
+            task_type,
+            orientation,
+            highlight_id,
+            template_id,
+            plan_hash,
+            bgm_hash,
+            template_hash,
+        )
         if force:
             key = f"{key}:{uuid4().hex[:8]}"
         with self._session_factory() as db:
@@ -176,12 +312,31 @@ class VideoService:
                 session_id=session_id,
                 task_type=task_type.value,
                 orientation=orientation.value,
+                template_id=template_id,
+                template_version=template_version,
                 highlight_id=highlight.id if highlight else None,
                 idempotency_key=key,
                 params_json={
                     "orientation": orientation.value,
-                    "template": "phase4-v1",
+                    "template": template_id,
+                    "template_version": template_version,
+                    "template_hash": template_hash,
                     "highlight_id": highlight.id if highlight else None,
+                    "bgm_paths": resolved_bgm_paths,
+                    **(
+                        {
+                            "playback_plan": {
+                                "hash": plan_hash,
+                                "strategy": playback_plan.strategy,
+                                "target_duration_ms": playback_plan.target_duration_ms,
+                                "estimated_output_ms": playback_plan.output_duration_ms,
+                                "reachable": playback_plan.reachable,
+                                "segments": len(playback_plan.segments),
+                            }
+                        }
+                        if playback_plan is not None
+                        else {}
+                    ),
                 },
                 status=TaskStatus.QUEUED.value,
                 progress=0.0,
@@ -352,70 +507,31 @@ class VideoService:
             db.commit()
 
         try:
-            source = self._probe_source(source_path)
-            document = build_timeline(
-                session=session,
-                recording=recording,
-                events=events,
-                source=source,
-                task_type=task_type,
-                orientation=orientation,
-                highlight=highlight,
-            )
-            self._update_task(
-                task_id,
-                timeline_json=document.to_payload(),
-                progress=0.05,
-                progress_message="timeline ready",
-            )
-            work_dir = self._layout.run_dir / "render" / task_id
-            if work_dir.exists():
-                shutil.rmtree(work_dir, ignore_errors=True)
-            work_dir.mkdir(parents=True, exist_ok=True)
-            write_ass(document, work_dir / "subtitles.ass")
-            temp_video = work_dir / "output.mp4"
-            last_progress = 0.05
-
-            def on_progress(value: float, message: str) -> None:
-                nonlocal last_progress
-                if value - last_progress >= 0.04 or value >= 0.95:
-                    last_progress = value
-                    self._update_task(
-                        task_id, progress=min(value, 0.9), progress_message=message
-                    )
-
-            render(
-                document,
-                temp_video,
-                work_dir=work_dir,
-                on_progress=on_progress,
-                is_cancelled=lambda: task_id in self._cancelled,
-            )
-            report = quality_report(
-                temp_video,
-                expected_duration_ms=document.total_duration_ms(),
-                expected_width=document.width,
-                expected_height=document.height,
-            )
-            if report["status"] == "FAIL":
-                failed = [c["name"] for c in report["checks"] if not c["ok"] and not c["warn_only"]]
-                raise QualityCheckError("QC failed: " + ", ".join(failed))
-
-            final_path = self._final_video_path(task, document)
-            final_path.parent.mkdir(parents=True, exist_ok=True)
-            os.replace(temp_video, final_path)
-            cover_path = self._layout.covers_dir / document.profile_id / document.session_id / (
-                f"{_safe_name(task_type.value)}-{_safe_name(orientation.value)}-{task_id[:8]}.png"
-            )
-            render_cover(document, cover_path, cover_meta(session, document.total_duration_ms()))
-            self._complete_task(task_id, document, final_path, cover_path, report)
-            logger.info(
-                "video_rendered",
-                task_id=task_id,
-                session_id=document.session_id,
-                status=report["status"],
-                path=str(final_path),
-            )
+            if (
+                task_type == VideoTaskType.FULL_MATCH
+                and task.template_id != LEGACY_FULL_TEMPLATE_ID
+            ):
+                self._render_full_replay(
+                    task_id=task_id,
+                    session=session,
+                    recording=recording,
+                    source_path=source_path,
+                    profile_id=task.profile_id,
+                    template_id=task.template_id,
+                    bgm_paths=list(task.params_json.get("bgm_paths") or []),
+                )
+            else:
+                self._render_legacy_task(
+                    task_id=task_id,
+                    task=task,
+                    session=session,
+                    recording=recording,
+                    source_path=source_path,
+                    events=events,
+                    highlight=highlight,
+                    task_type=task_type,
+                    orientation=orientation,
+                )
         except RenderCancelled:
             self._mark_cancelled(task_id)
         except QualityCheckError as exc:
@@ -423,6 +539,265 @@ class VideoService:
         except Exception as exc:  # noqa: BLE001 - task failures must be persisted
             code = getattr(exc, "code", "RENDER_FAILED")
             self._fail(task_id, str(code), str(exc))
+
+    def _render_legacy_task(
+        self,
+        *,
+        task_id: str,
+        task: VideoTask,
+        session: GameSession,
+        recording: Recording,
+        source_path: Path,
+        events: list[GameEvent],
+        highlight: Highlight | None,
+        task_type: VideoTaskType,
+        orientation: RenderOrientation,
+    ) -> None:
+        source = self._probe_source(source_path)
+        document = build_timeline(
+            session=session,
+            recording=recording,
+            events=events,
+            source=source,
+            task_type=task_type,
+            orientation=orientation,
+            highlight=highlight,
+        )
+        self._update_task(
+            task_id,
+            timeline_json=document.to_payload(),
+            progress=0.05,
+            progress_message="timeline ready",
+        )
+        work_dir = self._layout.run_dir / "render" / task_id
+        if work_dir.exists():
+            shutil.rmtree(work_dir, ignore_errors=True)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        write_ass(document, work_dir / "subtitles.ass")
+        temp_video = work_dir / "output.mp4"
+
+        render(
+            document,
+            temp_video,
+            work_dir=work_dir,
+            on_progress=self._progress_callback(task_id),
+            is_cancelled=lambda: task_id in self._cancelled,
+        )
+        report = quality_report(
+            temp_video,
+            expected_duration_ms=document.total_duration_ms(),
+            expected_width=document.width,
+            expected_height=document.height,
+        )
+        self._log_qc_result(task_id, report)
+        if report["status"] == "FAIL":
+            raise QualityCheckError(_qc_failure_message(report))
+
+        final_path = self._final_video_path(task, document)
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temp_video, final_path)
+        cover_path = self._layout.covers_dir / document.profile_id / document.session_id / (
+            f"{_safe_name(task_type.value)}-{_safe_name(orientation.value)}-{task_id[:8]}.png"
+        )
+        render_cover(document, cover_path, cover_meta(session, document.total_duration_ms()))
+        self._complete_task(
+            task_id,
+            title=document.title,
+            resolution=f"{document.width}x{document.height}",
+            template_value=document.template.value,
+            template_id=task.template_id,
+            duration_ms=document.total_duration_ms(),
+            final_path=final_path,
+            cover_path=cover_path,
+            report=report,
+        )
+        logger.info(
+            "video_rendered",
+            task_id=task_id,
+            session_id=document.session_id,
+            status=report["status"],
+            template=document.template.value,
+            path=str(final_path),
+        )
+
+    def _ensure_playback_plan(
+        self, profile_id: str, session_id: str, template_id: str
+    ) -> PlaybackPlan:
+        try:
+            plan, stale = self._plans.get(profile_id, session_id, template_id)
+        except NotFoundError:
+            plan, _ = self._plans.generate(profile_id, session_id, template_id)
+            return plan
+        if stale:
+            plan, _ = self._plans.generate(profile_id, session_id, template_id)
+        return plan
+
+    def _render_full_replay(
+        self,
+        *,
+        task_id: str,
+        session: GameSession,
+        recording: Recording,
+        source_path: Path,
+        profile_id: str,
+        template_id: str,
+        bgm_paths: list[str] | None = None,
+    ) -> None:
+        template: ReplayTemplate = _with_bgm_paths(
+            self._templates.get(profile_id, template_id).template,
+            list(bgm_paths or []),
+        )
+        playback_plan: PlaybackPlan | None = None
+        if template.speed.active:
+            playback_plan = self._ensure_playback_plan(
+                profile_id, session.id, template.id
+            )
+        with self._session_factory() as db:
+            profile = db.get(UserProfile, profile_id)
+            player_name = profile.display_name if profile is not None else None
+        source = self._probe_source(source_path)
+        plan: ReplayPlan = build_replay_plan(
+            session=session,
+            recording=recording,
+            source=source,
+            template=template,
+            player_name=player_name,
+            playback_plan=playback_plan,
+        )
+        self._update_task(
+            task_id,
+            timeline_json=plan.to_payload(),
+            template_version=template.version,
+            progress=0.05,
+            progress_message="timeline ready",
+        )
+        work_dir = self._layout.run_dir / "render" / task_id
+        if work_dir.exists():
+            shutil.rmtree(work_dir, ignore_errors=True)
+        work_dir.mkdir(parents=True, exist_ok=True)
+        assets = prepare_replay_assets(plan, template, work_dir)
+        temp_video = work_dir / "output.mp4"
+        result = render_replay(
+            plan,
+            template,
+            assets,
+            temp_video,
+            work_dir=work_dir,
+            encoder_selector=self._encoders,
+            on_progress=self._progress_callback(task_id),
+            is_cancelled=lambda: task_id in self._cancelled,
+        )
+        self._merge_params(task_id, {"encoder": result.encoder})
+        report = quality_report(
+            temp_video,
+            expected_duration_ms=plan.total_duration_ms(),
+            expected_width=plan.width,
+            expected_height=plan.height,
+            expected_audio_sample_rate=template.audio.sample_rate,
+            loudness_target={
+                "integrated_lufs": template.audio.target_lufs,
+                "true_peak_db": template.audio.true_peak_db,
+            },
+            expected_silence=not plan.has_audio_content,
+        )
+        self._log_qc_result(task_id, report)
+        if report["status"] == "FAIL":
+            raise QualityCheckError(_qc_failure_message(report))
+
+        final_path = (
+            self._settings.videos_dir
+            / profile_id
+            / session.id
+            / f"full-replay-{task_id[:8]}.mp4"
+        )
+        final_path.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(temp_video, final_path)
+        cover_path = (
+            self._layout.covers_dir
+            / profile_id
+            / session.id
+            / f"full-replay-{task_id[:8]}.png"
+        )
+        cover_document = TimelineDocument(
+            session_id=session.id,
+            profile_id=profile_id,
+            template=VideoTaskType.FULL_MATCH,
+            orientation=RenderOrientation.LANDSCAPE,
+            width=1920,
+            height=1080,
+            source=source,
+            clips=[
+                ClipSpec(
+                    start_ms=0,
+                    end_ms=max(1, min(source.duration_ms, plan.body_ms)),
+                )
+            ],
+            title=plan.title,
+            subtitle=plan.subtitle,
+            created_at=plan.created_at,
+        )
+        render_cover(
+            cover_document,
+            cover_path,
+            cover_meta(session, plan.total_duration_ms()),
+        )
+        self._complete_task(
+            task_id,
+            title=plan.title,
+            resolution=f"{plan.width}x{plan.height}",
+            template_value=plan.template,
+            template_id=plan.template,
+            duration_ms=plan.total_duration_ms(),
+            final_path=final_path,
+            cover_path=cover_path,
+            report=report,
+        )
+        logger.info(
+            "video_rendered",
+            task_id=task_id,
+            session_id=session.id,
+            status=report["status"],
+            template=plan.template,
+            encoder=result.encoder,
+            path=str(final_path),
+        )
+
+    @staticmethod
+    def _log_qc_result(task_id: str, report: dict[str, Any]) -> None:
+        logger.info(
+            "video_qc_result",
+            task_id=task_id,
+            status=report.get("status"),
+            loudness=report.get("loudness"),
+            failed=[
+                check["name"]
+                for check in report["checks"]
+                if not check["ok"] and not check["warn_only"]
+            ],
+        )
+
+    def _progress_callback(self, task_id: str) -> ProgressCallback:
+        last_progress = 0.05
+
+        def on_progress(value: float, message: str) -> None:
+            nonlocal last_progress
+            if value - last_progress >= 0.04 or value >= 0.95:
+                last_progress = value
+                self._update_task(
+                    task_id, progress=min(value, 0.9), progress_message=message
+                )
+
+        return on_progress
+
+    def _merge_params(self, task_id: str, extra: dict[str, Any]) -> None:
+        with self._session_factory() as db:
+            task = db.get(VideoTask, task_id)
+            if task is None:
+                return
+            params = dict(task.params_json or {})
+            params.update(extra)
+            task.params_json = params
+            db.commit()
 
     def _probe_source(self, path: Path) -> SourceSpec:
         from app.video.qc import probe_media
@@ -483,7 +858,12 @@ class VideoService:
     def _complete_task(
         self,
         task_id: str,
-        document: TimelineDocument,
+        *,
+        title: str,
+        resolution: str,
+        template_value: str,
+        template_id: str | None,
+        duration_ms: int,
         final_path: Path,
         cover_path: Path,
         report: dict[str, Any],
@@ -499,13 +879,14 @@ class VideoService:
                 video_task_id=task.id,
                 video_type=task.task_type,
                 file_path=str(final_path),
-                duration_ms=int(media.get("duration_ms") or document.total_duration_ms()),
-                resolution=f"{document.width}x{document.height}",
+                duration_ms=int(media.get("duration_ms") or duration_ms),
+                resolution=resolution,
                 file_size=int(media.get("size_bytes") or final_path.stat().st_size),
-                title=document.title,
+                title=title,
                 description="Battlegrounds Studio 自动生成；原始录像未修改。",
-                tags_json=["Battlegrounds", document.template.value],
+                tags_json=["Battlegrounds", template_value],
                 orientation=task.orientation,
+                template_id=template_id,
                 cover_path=str(cover_path),
                 quality_status=str(report.get("status")),
                 quality_report_json=report,

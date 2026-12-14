@@ -5,16 +5,128 @@ from pathlib import Path
 from fastapi import APIRouter, Query
 from fastapi.responses import FileResponse
 
+from app.analysis.speed_plan import PlaybackPlan
 from app.api.deps import ActiveProfileDep, ContainerDep
 from app.core.errors import NotFoundError
 from app.schemas.video import (
+    PlaybackPlanGenerate,
+    PlaybackPlanOut,
+    PlaybackPlanSave,
     VideoAssetOut,
     VideoTaskCreate,
     VideoTaskList,
     VideoTaskOut,
+    VideoTemplateDeleteResult,
+    VideoTemplateDetail,
+    VideoTemplateSummary,
 )
+from app.video.style import FULL_REPLAY_TEMPLATE_ID, ReplayTemplate
 
 router = APIRouter(tags=["videos"])
+
+
+def _playback_out(plan: PlaybackPlan, *, stale: bool) -> PlaybackPlanOut:
+    payload = plan.model_dump(mode="json")
+    payload["stale"] = stale
+    return PlaybackPlanOut.model_validate(payload)
+
+
+@router.get("/videos/templates", response_model=list[VideoTemplateSummary])
+def list_video_templates(
+    container: ContainerDep, profile: ActiveProfileDep
+) -> list[VideoTemplateSummary]:
+    return [
+        VideoTemplateSummary.model_validate(item)
+        for item in container.templates.list(profile.id)
+    ]
+
+
+@router.get("/videos/templates/{template_id}", response_model=VideoTemplateDetail)
+def get_video_template(
+    template_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoTemplateDetail:
+    resolved = container.templates.get(profile.id, template_id)
+    return VideoTemplateDetail(
+        template=resolved.template, is_override=resolved.is_override
+    )
+
+
+@router.put("/videos/templates/{template_id}", response_model=VideoTemplateDetail)
+def save_video_template(
+    template_id: str,
+    payload: ReplayTemplate,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+) -> VideoTemplateDetail:
+    resolved = container.templates.save(
+        profile.id, template_id, payload.model_dump(mode="json")
+    )
+    return VideoTemplateDetail(
+        template=resolved.template, is_override=resolved.is_override
+    )
+
+
+@router.delete(
+    "/videos/templates/{template_id}", response_model=VideoTemplateDeleteResult
+)
+def delete_video_template(
+    template_id: str, container: ContainerDep, profile: ActiveProfileDep
+) -> VideoTemplateDeleteResult:
+    reverted = container.templates.delete_override(profile.id, template_id)
+    return VideoTemplateDeleteResult(
+        message=(
+            "Template override removed; built-in template restored"
+            if reverted
+            else "Custom template deleted"
+        ),
+        reverted_to_builtin=reverted,
+    )
+
+
+@router.get(
+    "/sessions/{session_id}/playback-plan", response_model=PlaybackPlanOut
+)
+def get_playback_plan(
+    session_id: str,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+    template_id: str = FULL_REPLAY_TEMPLATE_ID,
+) -> PlaybackPlanOut:
+    plan, stale = container.plans.get(profile.id, session_id, template_id)
+    return _playback_out(plan, stale=stale)
+
+
+@router.post(
+    "/sessions/{session_id}/playback-plan", response_model=PlaybackPlanOut
+)
+def generate_playback_plan(
+    session_id: str,
+    payload: PlaybackPlanGenerate,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+) -> PlaybackPlanOut:
+    plan, _stale = container.plans.generate(
+        profile.id, session_id, payload.template_id
+    )
+    return _playback_out(plan, stale=False)
+
+
+@router.put(
+    "/sessions/{session_id}/playback-plan", response_model=PlaybackPlanOut
+)
+def save_playback_plan(
+    session_id: str,
+    payload: PlaybackPlanSave,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+) -> PlaybackPlanOut:
+    plan, _stale = container.plans.save_manual(
+        profile.id,
+        session_id,
+        payload.template_id,
+        [segment.model_dump() for segment in payload.segments],
+    )
+    return _playback_out(plan, stale=False)
 
 
 @router.post("/videos/tasks", response_model=VideoTaskOut, status_code=201)
@@ -28,7 +140,9 @@ def create_video_task(
         session_id=payload.session_id,
         task_type=payload.task_type,
         orientation=payload.orientation,
+        template_id=payload.template_id,
         highlight_id=payload.highlight_id,
+        bgm_paths=payload.bgm_paths,
         force=payload.force,
     )
     return VideoTaskOut.model_validate(task)

@@ -326,6 +326,7 @@ export interface VideoTask {
   progress_message: string | null
   retry_count: number
   orientation: 'LANDSCAPE' | 'PORTRAIT'
+  template_id: string
   template_version: string
   highlight_id: string | null
   timeline_json: Record<string, unknown>
@@ -354,6 +355,7 @@ export interface VideoAsset {
   description: string | null
   tags_json: string[]
   orientation: 'LANDSCAPE' | 'PORTRAIT'
+  template_id: string | null
   cover_path: string | null
   review_status: string
   quality_status: string | null
@@ -365,3 +367,278 @@ export interface VideoAsset {
 }
 
 export interface VideoTaskList { items: VideoTask[]; total: number }
+
+export interface VideoTemplateSummary {
+  id: string
+  name: string
+  version: string
+  description: string
+  opening_ms: number
+  interaction_ms: number
+  outro_ms: number
+  target_lufs: number
+  true_peak_db: number
+  fps: number
+  encoder: string
+  builtin: boolean
+  is_override: boolean
+  speed_enabled: boolean
+  speed_uniform_enabled: boolean
+  speed_uniform_speed: number
+  speed_strategy: SpeedStrategy
+  target_duration_ms: number | null
+}
+
+export interface TemplateTextStyle {
+  font: string
+  size: number
+  color: string
+  bold: boolean
+  outline: number
+  outline_color: string
+  shadow: number
+  shadow_color: string
+  opacity: number
+  line_spacing: number
+  letter_spacing: number
+  align: 'left' | 'center' | 'right'
+}
+
+export interface TemplateTextLine extends TemplateTextStyle {
+  text: string
+}
+
+export type TemplateAnchor = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+export interface TemplateOpening {
+  enabled: boolean
+  duration_ms: number
+  background: 'game_frame' | 'color'
+  background_frame_ms: number
+  background_color: string
+  dim: number
+  blur: number
+  block_offset_y: number
+  fade_in_ms: number
+  fade_out_ms: number
+  brand_image: string | null
+  brand_position: TemplateAnchor
+  brand_width: number
+  brand_opacity: number
+  lines: TemplateTextLine[]
+}
+
+export interface TemplateBody {
+  scale_mode: 'fit'
+  background_color: string
+  preserve_game_ui: boolean
+  allow_picture_in_picture: boolean
+  color_grade: boolean
+}
+
+export interface TemplateHudFields {
+  nickname: boolean
+  date: boolean
+  match_no: boolean
+  brand: boolean
+}
+
+export interface TemplateHud {
+  enabled: boolean
+  opacity: number
+  position: TemplateAnchor
+  margin_px: number
+  font: string
+  size: number
+  color: string
+  outline: number
+  fields: TemplateHudFields
+}
+
+export interface TemplateInteraction {
+  enabled: boolean
+  duration_ms: number
+  background: 'last_frame' | 'color'
+  background_color: string
+  dim: number
+  blur: number
+  block_offset_y: number
+  fade_in_ms: number
+  fade_out_ms: number
+  lines: TemplateTextLine[]
+}
+
+export interface TemplateOutro {
+  mode: 'none' | 'generated' | 'image' | 'video'
+  asset_path: string | null
+  duration_ms: number
+  fade_out_ms: number
+  hard_cut: boolean
+  dim: number
+  lines: TemplateTextLine[]
+}
+
+export interface TemplateAudioTrack {
+  id: string
+  kind: 'source' | 'bgm' | 'voice'
+  enabled: boolean
+  path: string | null
+  volume: number
+  start_ms: number
+  end_ms: number | null
+  fade_in_ms: number
+  fade_out_ms: number
+  loop: boolean
+  ducking: boolean
+}
+
+export interface TemplateDucking {
+  enabled: boolean
+  threshold: number
+  ratio: number
+  attack_ms: number
+  release_ms: number
+}
+
+export interface TemplateAudio {
+  target_lufs: number
+  true_peak_db: number
+  lra: number
+  sample_rate: number
+  channels: number
+  bitrate: string
+  tracks: TemplateAudioTrack[]
+  ducking: TemplateDucking
+}
+
+export interface TemplateOutput {
+  container: 'mp4'
+  video_codec: 'h264'
+  encoder: 'auto' | 'h264_nvenc' | 'libx264'
+  fallback_encoder: 'libx264'
+  width: number
+  height: number
+  fps: number
+  video_bitrate_mbps: number
+  max_bitrate_mbps: number
+  pixel_format: 'yuv420p' | 'yuv420p10le'
+  fade_to_black_ms: number
+  allow_upscale: boolean
+}
+
+export type SpeedStrategy = 'CONTENT_FIRST' | 'TARGET_DURATION' | 'UNIFORM_SPEED'
+
+export type SpeedSegmentType =
+  | 'BODY'
+  | 'RECRUIT_KEY'
+  | 'RECRUIT_NORMAL'
+  | 'RECRUIT_THINKING'
+  | 'IDLE'
+  | 'COMBAT_NORMAL'
+  | 'COMBAT_KEY'
+  | 'COMBAT_RESULT'
+  | 'FINAL_COMBAT'
+
+export interface TemplateSpeedProfile {
+  key_recruit: number
+  recruit: number
+  thinking: number
+  idle: number
+  combat: number
+  key_combat: number
+  final_combat: number
+  result: number
+}
+
+export interface TemplateSpeedAudio {
+  duck_from_speed: number
+  duck_db: number
+  mute_from_speed: number
+}
+
+export interface TemplateSpeedUniform {
+  enabled: boolean
+  speed: number
+}
+
+export interface TemplateSpeed {
+  enabled: boolean
+  uniform: TemplateSpeedUniform
+  strategy: SpeedStrategy
+  target_duration_ms: number | null
+  protect_key_events: boolean
+  protect_combats: boolean
+  context_before_ms: number
+  context_after_ms: number
+  thinking_after_ms: number
+  idle_after_ms: number
+  result_hold_ms: number
+  max_speed: number
+  profiles: TemplateSpeedProfile
+  audio: TemplateSpeedAudio
+}
+
+export interface PlaybackSegment {
+  index: number
+  source_start_ms: number
+  source_end_ms: number
+  output_start_ms: number
+  output_end_ms: number
+  speed: number
+  segment_type: SpeedSegmentType
+  protected: boolean
+  protection_reason: string | null
+  speed_reason: string
+  event_refs: string[]
+  locked: boolean
+}
+
+export interface PlaybackWarning {
+  code: string
+  detail: Record<string, number | string | boolean | null>
+}
+
+export interface PlaybackPlan {
+  version: string
+  session_id: string
+  template_id: string
+  template_version: string
+  strategy: SpeedStrategy
+  target_duration_ms: number | null
+  source_duration_ms: number
+  lead_in_ms: number
+  tail_ms: number
+  body_output_ms: number
+  output_duration_ms: number
+  reachable: boolean
+  warnings: PlaybackWarning[]
+  segments: PlaybackSegment[]
+  generated_at: string
+  stale: boolean
+}
+
+export interface ReplayTemplate {
+  id: string
+  name: string
+  version: string
+  description: string
+  orientation: 'LANDSCAPE'
+  opening: TemplateOpening
+  body: TemplateBody
+  hud: TemplateHud
+  interaction: TemplateInteraction
+  outro: TemplateOutro
+  audio: TemplateAudio
+  output: TemplateOutput
+  speed: TemplateSpeed
+}
+
+export interface VideoTemplateDetail {
+  template: ReplayTemplate
+  is_override: boolean
+}
+
+export interface VideoTemplateDeleteResult {
+  message: string
+  reverted_to_builtin: boolean
+}

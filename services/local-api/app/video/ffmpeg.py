@@ -111,21 +111,24 @@ def build_args(
     return args
 
 
-def render(
-    document: TimelineDocument,
-    output: Path,
+def run_ffmpeg(
+    args: list[str],
     *,
-    work_dir: Path,
+    output: Path,
+    expected_ms: int,
+    log_path: Path,
     on_progress: ProgressCallback | None = None,
     is_cancelled: CancelCallback | None = None,
     timeout_seconds: float | None = None,
-) -> RenderResult:
-    work_dir.mkdir(parents=True, exist_ok=True)
+    cwd: Path | None = None,
+) -> float:
+    """Run a prepared FFmpeg command and report progress.
+
+    Returns the elapsed wall-clock seconds. Raises :class:`RenderError` when
+    FFmpeg fails, times out, or produces no usable file.
+    """
     output.parent.mkdir(parents=True, exist_ok=True)
-    ass_name = "subtitles.ass"
-    log_path = work_dir / "ffmpeg.log"
-    args = build_args(document, output, ass_name)
-    expected_ms = document.clips[0].duration_ms
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     timeout = timeout_seconds or min(7200.0, max(300.0, expected_ms / 1000 * 5))
     started = time.monotonic()
     if on_progress:
@@ -134,7 +137,7 @@ def render(
         try:
             process = subprocess.Popen(
                 args,
-                cwd=str(work_dir),
+                cwd=str(cwd) if cwd is not None else None,
                 stdout=subprocess.PIPE,
                 stderr=log_file,
                 text=True,
@@ -142,7 +145,9 @@ def render(
                 errors="replace",
             )
         except OSError as exc:
-            raise RenderError(f"Cannot start FFmpeg: {exc}", code="FFMPEG_START_FAILED") from exc
+            raise RenderError(
+                f"Cannot start FFmpeg: {exc}", code="FFMPEG_START_FAILED"
+            ) from exc
 
         try:
             assert process.stdout is not None
@@ -181,8 +186,32 @@ def render(
         raise RenderError("FFmpeg produced no usable output", code="OUTPUT_INVALID")
     if on_progress:
         on_progress(0.95, "finalizing")
-    return RenderResult(
-        path=output,
-        duration_ms=expected_ms,
-        elapsed_seconds=round(time.monotonic() - started, 2),
+    return round(time.monotonic() - started, 2)
+
+
+def render(
+    document: TimelineDocument,
+    output: Path,
+    *,
+    work_dir: Path,
+    on_progress: ProgressCallback | None = None,
+    is_cancelled: CancelCallback | None = None,
+    timeout_seconds: float | None = None,
+) -> RenderResult:
+    work_dir.mkdir(parents=True, exist_ok=True)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    ass_name = "subtitles.ass"
+    log_path = work_dir / "ffmpeg.log"
+    args = build_args(document, output, ass_name)
+    expected_ms = document.clips[0].duration_ms
+    elapsed = run_ffmpeg(
+        args,
+        output=output,
+        expected_ms=expected_ms,
+        log_path=log_path,
+        on_progress=on_progress,
+        is_cancelled=is_cancelled,
+        timeout_seconds=timeout_seconds,
+        cwd=work_dir,
     )
+    return RenderResult(path=output, duration_ms=expected_ms, elapsed_seconds=elapsed)

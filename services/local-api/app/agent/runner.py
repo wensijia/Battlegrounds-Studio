@@ -6,7 +6,7 @@ import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -128,6 +128,7 @@ class CaptureAgent:
         self._active_recording_id: str | None = None
         self._active_source = SessionSource.LOG
         self._recording_started_at: datetime | None = None
+        self._recording_triggered = False
         self._stop_due_monotonic: float | None = None
         self._stop_reason = "GAME_ENDED"
         self._pending_result: str | None = None
@@ -569,6 +570,8 @@ class CaptureAgent:
                     await self._begin_session(SessionSource.LOG, event.confidence)
                 else:
                     logger.debug("game_started_while_active")
+            elif event.event_type is GameEventType.MINION_PURCHASED:
+                await self._maybe_start_recruit_recording(event)
             elif event.event_type is GameEventType.PLAYER_RESULT:
                 rank = event.payload.get("rank")
                 if isinstance(rank, int) and rank > 0:
@@ -586,6 +589,35 @@ class CaptureAgent:
                     self._pending_log_start = True
                 logger.info("game_ended", result=event.payload.get("result"))
             await self._store_event(event, keep_raw)
+
+    async def _maybe_start_recruit_recording(self, event: ParsedEvent) -> None:
+        """Start OBS at the first live minion purchase after hero selection.
+
+        Power.log has no reliable "hero selection locked" marker. A non-snapshot
+        purchase is the first passive-log fact that proves the game board is in
+        the recruit phase, so it is used as a best-effort recording boundary.
+        """
+        if self._active_session_id is None:
+            return
+        if self._active_source is not SessionSource.LOG:
+            return
+        if self._recording_started_at is not None or self._recording_triggered:
+            return
+        if event.confidence < 0.8 or event.payload.get("snapshot") is True:
+            return
+        event_time = utcnow()
+        raw_time = event.payload.get("event_time")
+        if isinstance(raw_time, str):
+            with contextlib.suppress(ValueError):
+                event_time = datetime.fromisoformat(raw_time)
+        if event_time < utcnow() - timedelta(seconds=30):
+            logger.info(
+                "recruit_trigger_ignored_historical",
+                event_time=event_time.isoformat(),
+            )
+            return
+        logger.info("first_recruit_detected", session_id=self._active_session_id)
+        await self._start_recording()
 
     async def _store_event(self, event: ParsedEvent, keep_raw: bool) -> None:
         if self._active_session_id is None:
@@ -637,7 +669,12 @@ class CaptureAgent:
 
     # ---------------------------------------------------------------- sessions
     async def _begin_session(
-        self, source: SessionSource, confidence: float, started_at: datetime | None = None
+        self,
+        source: SessionSource,
+        confidence: float,
+        started_at: datetime | None = None,
+        *,
+        start_recording: bool | None = None,
     ) -> None:
         profile = self._profiles.active_profile()
         if profile is None:
@@ -687,7 +724,44 @@ class CaptureAgent:
         self._pending_result = None
         self._pending_rank = None
         self._stop_due_monotonic = None
+        self._recording_triggered = False
         self._open_scene_tailer()
+        should_start = (
+            start_recording
+            if start_recording is not None
+            else source is not SessionSource.LOG
+        )
+        if not should_start:
+            self._state = AgentState.GAME_DETECTED
+            self._events.publish(
+                "session.started",
+                {
+                    "session_id": session_id,
+                    "profile_id": profile.id,
+                    "source": source.value,
+                    "recording": False,
+                    "waiting_for_recruit": True,
+                },
+            )
+            logger.info(
+                "session_detected_waiting_for_recruit",
+                session_id=session_id,
+                source=source.value,
+            )
+            return
+        await self._start_recording()
+
+    async def _start_recording(self) -> None:
+        session_id = self._active_session_id
+        recording_id = self._active_recording_id
+        if session_id is None or recording_id is None:
+            return
+        if self._recording_started_at is not None or self._recording_triggered:
+            return
+        self._recording_triggered = True
+        profile = self._profiles.active_profile()
+        profile_id = profile.id if profile is not None else None
+        source = self._active_source
         try:
             recording_source = await self._recorder.start(session_id)
             self._recording_started_at = utcnow()
@@ -707,7 +781,7 @@ class CaptureAgent:
                 "session.started",
                 {
                     "session_id": session_id,
-                    "profile_id": profile.id,
+                    "profile_id": profile_id,
                     "source": source.value,
                     "recording": True,
                 },
@@ -719,6 +793,7 @@ class CaptureAgent:
             logger.info("session_started", session_id=session_id, source=source.value)
         except Exception as exc:
             self._recording_started_at = None
+            self._recording_triggered = False
             message = str(exc)
             self._last_error = message
             with self._session_factory() as db:
@@ -751,6 +826,7 @@ class CaptureAgent:
         if self._recorder.is_recording:
             result = await self._recorder.stop()
         self._recording_started_at = None
+        self._recording_triggered = False
         ended_at = utcnow()
         status = RecordingStatus.INTERRUPTED
         try:
@@ -877,7 +953,9 @@ class CaptureAgent:
         if seen_for < values.capture_fallback_seconds:
             return
         logger.info("fallback_session_starting", process=process_name, seen_for=seen_for)
-        await self._begin_session(SessionSource.PROCESS_FALLBACK, 0.5)
+        await self._begin_session(
+            SessionSource.PROCESS_FALLBACK, 0.5, start_recording=True
+        )
 
     # ---------------------------------------------------------------- recovery
     def _recover(self) -> None:

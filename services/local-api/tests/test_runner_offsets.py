@@ -8,8 +8,9 @@ from pathlib import Path
 from app.agent.parser import ParsedEvent
 from app.agent.runner import live_game_offset
 from app.agent.tailer import PowerLogTailer
-from app.domain.enums import GameEventType
-from app.models.game import GameEvent, GameSession
+from app.domain.enums import GameEventType, RecordingStatus, SessionSource
+from app.models.base import utcnow
+from app.models.game import GameEvent, GameSession, Recording
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -201,3 +202,48 @@ def test_gameplay_scene_exit_stops_one_second_later(client: TestClient, tmp_path
     agent._poll_scene_log()
     assert agent._stop_due_monotonic is not None
     assert agent._stop_due_monotonic - before <= 1.2
+
+
+def test_log_session_waits_for_first_recruit(client: TestClient) -> None:
+    agent = client.app.state.container.agent
+    container = client.app.state.container
+
+    asyncio.run(agent._begin_session(SessionSource.LOG, 0.9))
+    assert agent._active_session_id is not None
+    assert agent._recording_started_at is None
+    with container.session_factory() as db:
+        row = db.get(Recording, agent._active_recording_id)
+        assert row is not None
+        assert row.status == RecordingStatus.STARTING.value
+
+    event = ParsedEvent(
+        GameEventType.MINION_PURCHASED,
+        {"event_time": utcnow().isoformat(), "minion_card_id": "BG_1"},
+        0.8,
+        "",
+    )
+    asyncio.run(agent._handle_events([event], False))
+
+    assert agent._recording_started_at is not None
+    assert agent._recorder.is_recording
+
+
+def test_snapshot_purchase_does_not_start_recording(client: TestClient) -> None:
+    agent = client.app.state.container.agent
+    asyncio.run(agent._begin_session(SessionSource.LOG, 0.9))
+    event = ParsedEvent(
+        GameEventType.MINION_PURCHASED,
+        {"event_time": utcnow().isoformat(), "snapshot": True},
+        0.4,
+        "",
+    )
+    asyncio.run(agent._handle_events([event], False))
+    assert agent._recording_started_at is None
+
+
+def test_fallback_session_starts_recording_immediately(client: TestClient) -> None:
+    agent = client.app.state.container.agent
+    asyncio.run(
+        agent._begin_session(SessionSource.PROCESS_FALLBACK, 0.5, start_recording=True)
+    )
+    assert agent._recording_started_at is not None

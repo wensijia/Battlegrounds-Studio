@@ -37,8 +37,24 @@ build succeeds (76 modules).
 | `tests/test_scoring.py` | explainable segment scoring, merge, recording bounds, empty timeline |
 | `tests/test_analysis_api.py` | analyze → timeline/highlights, segment PATCH, idempotent run, forced re-analysis |
 | `tests/test_video.py` | full-match/portrait render, QC, idempotency, retry, raw hash preservation, ASS, 10-source acceptance |
+| `tests/test_full_replay.py` | output size never upscales, profile-scoped template overrides and validation, opening/interaction/outro durations and audio graph, single/multiple BGM supplied by render request, image outro render, video outro, -14 LUFS/-1 dBTP, fade to black, independent track mute, expected-silence render with all tracks disabled, template API, custom template create/delete with built-in fallback, full-match render with a custom template |
+| `tests/test_speed_plan.py` | combat pairing and final-fight marking, event protection and evidence levels, idle/thinking thresholds, gap-free coverage, reachable/unreachable targets, uniform single-segment planning and mode exclusivity, manual speed and lock edits, source/output mapping |
+| `tests/test_playback_plan_api.py` | plan generate/get, manual edit persistence and out-of-range rejection, uniform-speed API summary and plan, stale after template change, task uses the saved plan, and plan content/template config/BGM paths change the idempotency key and create a new task |
+| `tests/test_runner_offsets.py` | log session waits for the first live minion purchase before recording, snapshot purchase does not trigger, fallback records immediately, late attach and scene-exit offsets |
 | `tests/test_auto_analysis.py` | rank-1 completed session triggers `AUTO_FIRST_PLACE` analysis automatically |
 | `tests/test_api.py` (delete/logs) | soft-deleted sessions disappear from lists and 404 by id; `/logs` parses JSON entries and filters by level/keyword |
+
+### Speed-ramp manual acceptance
+
+Use three real recordings of 25+ minutes (mixed recruiting/combat, long waits, several
+key actions and a final fight, multiple BGM tracks). Generate the plan on the analysis
+page, render the full match and verify: recruiting is accelerated, key actions and
+combats stay at 1x, the final fight is intact, the target duration drives the plan,
+unreachable targets explain why, audio/video stay in sync, BGM does not change speed,
+source/output mapping is accurate, and speed/lock edits affect the next render. Also
+switch a template to uniform speed and verify the whole game body plays at one speed
+with no footage removed, opening/outro durations are unchanged, game audio follows
+that speed, and BGM stays independent. Attach the results to the release notes.
 
 Tests use a temporary data root, a disabled agent, and mock OBS. They never touch
 the developer's real database.
@@ -46,7 +62,8 @@ the developer's real database.
 ## Frontend coverage
 
 `tests/format.test.ts` covers byte/duration/date formatting, relative time and
-title casing. Locale-dependent assertions are written to pass on both English and
+title casing. `tests/timeline.test.ts` covers segment output duration, opening
+offset and the estimated output length. Locale-dependent assertions are written to pass on both English and
 Chinese Windows.
 
 The UI language check is manual: the app must start in Chinese, switch to English

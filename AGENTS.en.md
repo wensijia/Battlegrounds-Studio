@@ -79,6 +79,13 @@ finished videos for human review before publishing.
 - Validate all paths against configured data roots
 - Never log credentials
 
+## Commit Messages
+
+- Every commit subject and body must be written in Chinese.
+- Conventional Commit type prefixes (`feat`, `fix`, `docs`, `chore`, `refactor`, `test`) may remain in English, but the description after the prefix must be Chinese.
+- Examples: `feat: 新增完整对局重新渲染`, `fix: 修复全静音成片响度归一化失败`.
+- English-only descriptions are not allowed; version numbers, file paths and command identifiers may remain unchanged.
+
 ## Repository Layout
 
 ```text

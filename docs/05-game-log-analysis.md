@@ -137,8 +137,9 @@ Verbose=true
 
 ## 对局映射
 
-- `GAME_STARTED` 以 `source=LOG`、`confidence=0.9` 打开一个 `game_session`，并启动
-  录像器。
+- `GAME_STARTED` 以 `source=LOG`、`confidence=0.9` 打开一个 `game_session`，并创建
+  待启动的 `recording`；日志模式下 OBS 延迟到首个非快照 `MINION_PURCHASED` 才启动。
+  若该事件始终未出现，对局会正常关闭并标记录像未启动。
 - `GAME_ENDED` 在 `GAME_ENDED` 后继续录像，监听 `LoadingScreen.log` 中 `GAMEPLAY → BACON` 的场景
   卸载标记；玩家离开对局棋盘后 1 秒停止。若该日志不可用，则以
   `capture_post_game_max_wait_seconds`（默认 60 秒）为兜底上限。
@@ -161,6 +162,8 @@ Verbose=true
   不生成选择事件，UI 显示“最终选择：未知”。
 - 战斗：不生成 `COMBAT_WON`/`COMBAT_LOST`/`COMBAT_TIED`。伤害和护甲变化只作为局势
   统计，不能证明单场战斗胜负。
+- 日志没有可靠的“英雄选择已锁定”标记；录制起点使用首个实时、非快照的
+  `MINION_PURCHASED` 作为最佳努力边界，迟到接入重放中的历史购买不会触发录制。
 - 炉石传说日志格式不是稳定的公共 API；匹配模式可能在不同版本间变化。版本字符串的
   存在是为了让未来的解析器可以共存。
 - 在长时间对局中，`Power.log` 可能很大（数十 MB）。尾部读取器是增量的，但完整重放

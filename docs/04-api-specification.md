@@ -119,18 +119,46 @@
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/videos/tasks` | `{session_id, task_type, orientation, highlight_id?, force?}`；幂等创建渲染任务 |
+| POST | `/videos/tasks` | `{session_id, task_type, orientation, template_id?, highlight_id?, bgm_paths?, force?}`；`bgm_paths` 最多两条绝对路径，幂等创建渲染任务 |
 | GET | `/videos/tasks?session_id=` | 当前档案的任务列表；包含进度、状态与错误 |
 | GET | `/videos/tasks/{id}` | 单个任务 |
 | POST | `/videos/tasks/{id}/retry` | 将 `FAILED`/`CANCELLED` 重新排队；不修改原始录像 |
 | POST | `/videos/tasks/{id}/cancel` | 请求取消排队/运行中的任务 |
+| GET | `/videos/templates` | 内置模板与当前档案覆盖的摘要；每项含 `builtin` 与 `is_override` |
+| GET | `/videos/templates/{id}` | 完整模板配置与 `is_override` |
+| PUT | `/videos/templates/{id}` | 保存通过 schema 校验的档案级配置；id 可与内置模板相同，也可创建新模板 |
+| DELETE | `/videos/templates/{id}` | 删除档案级配置；同名内置模板存在时回退到内置默认值 |
 | GET | `/videos/assets?session_id=` | 已通过 QC 的成片 |
 | GET | `/videos/assets/{id}` | 成片元数据与质量报告 |
 | GET | `/videos/assets/{id}/file` | `FileResponse` 成片文件 |
 | GET | `/videos/assets/{id}/cover` | 封面 PNG |
+| GET | `/sessions/{id}/playback-plan?template_id=` | 已保存的变速规划、`stale` 与模板版本 |
+| POST | `/sessions/{id}/playback-plan` | 按当前模板配置计算并保存规划；只接受 `template_id` |
+| PUT | `/sessions/{id}/playback-plan` | 保存人工改速/原速锁定后的完整分段并重算输出时间 |
 
 `task_type` 为 `FULL_MATCH` 或 `SHORT`；`orientation` 为 `LANDSCAPE` 或 `PORTRAIT`。
-渲染在临时目录进行，通过 ffprobe 质量检查后才移动到 `data/videos`。
+完整对局固定横屏，默认使用 `battlegrounds_full_replay`；可在模板管理中保存自定义
+横屏模板，并在创建任务时通过 `template_id` 选择。竖屏只用于高光短片。
+模板配置会校验音频、片尾与品牌图片路径（必须是存在的绝对路径），失败返回
+`422` 与 `AUDIO_TRACK_MISSING`、`OUTRO_ASSET_MISSING` 等错误码；schema 校验失败
+返回 `422 VALIDATION_ERROR`，路径 id 与请求体 `id` 不一致返回
+`TEMPLATE_ID_MISMATCH`。`DELETE` 仅删除当前档案的配置，不删除内置模板文件，
+返回 `{"message": str, "reverted_to_builtin": bool}`。渲染在临时目录进行，
+通过 ffprobe 与 EBU R128（-14 LUFS / -1 dBTP）检查后才移动到 `data/videos`。
+BGM 文件在渲染请求中通过 `bgm_paths` 选择，不写入模板；路径同样校验存在性与
+音频后缀，并参与幂等键。模板 `audio.tracks` 中的 BGM 轨只提供音量、淡入淡出与
+闪避参数。
+
+变速规划完全由模板 `speed` 配置决定：`POST` 不接受临时策略/目标覆盖；`PUT` 仅
+允许逐段修改速度与锁定，边界、类型与受保护状态不可变，越界返回
+`422 PLAYBACK_SEGMENT_INVALID`。规划 `strategy` 为 `CONTENT_FIRST` /
+`TARGET_DURATION`（分段变速）或 `UNIFORM_SPEED`（整体变速）；整体变速生成单个
+BODY 分段，不使用事件保护与目标时长求解。模板改动后 `GET` 返回 `stale=true`，界面需重新
+生成。创建完整对局任务时自动使用已保存规划（没有则即时计算并保存）；规划内容、
+模板配置与 BGM 路径均参与幂等键，模板改动或改速后重新触发生成会创建新任务。
+前端视频库提供显式“重新渲染”，会以 `force=true` 创建新任务并保留旧成片。
+目标时长无法满足时 `reachable=false`，`warnings` 给出实际预计时长与原因，
+不删除任何游戏过程。
 
 ## 录像
 

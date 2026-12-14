@@ -123,19 +123,53 @@ profile; cross-profile IDs return 404.
 
 | Method | Path | Description |
 | --- | --- | --- |
-| POST | `/videos/tasks` | `{session_id, task_type, orientation, highlight_id?, force?}`; creates an idempotent render task |
+| POST | `/videos/tasks` | `{session_id, task_type, orientation, template_id?, highlight_id?, bgm_paths?, force?}`; `bgm_paths` accepts up to two absolute paths and the task is idempotent |
 | GET | `/videos/tasks?session_id=` | Active profile task list with progress, status and errors |
 | GET | `/videos/tasks/{id}` | One task |
 | POST | `/videos/tasks/{id}/retry` | Requeue `FAILED`/`CANCELLED`; raw recordings are untouched |
 | POST | `/videos/tasks/{id}/cancel` | Request cancellation of a queued/running task |
+| GET | `/videos/templates` | Built-in templates plus profile overrides; each item carries `builtin` and `is_override` |
+| GET | `/videos/templates/{id}` | Full template configuration and `is_override` |
+| PUT | `/videos/templates/{id}` | Store a schema-validated profile configuration; the id may match a built-in template or create a new one |
+| DELETE | `/videos/templates/{id}` | Remove the profile configuration; falls back to the built-in template when one exists |
 | GET | `/videos/assets?session_id=` | QC-passed output assets |
 | GET | `/videos/assets/{id}` | Asset metadata and quality report |
 | GET | `/videos/assets/{id}/file` | `FileResponse` output file |
 | GET | `/videos/assets/{id}/cover` | Cover PNG |
+| GET | `/sessions/{id}/playback-plan?template_id=` | Saved speed plan, `stale` flag and template version |
+| POST | `/sessions/{id}/playback-plan` | Compute and save a plan from the current template; only `template_id` is accepted |
+| PUT | `/sessions/{id}/playback-plan` | Save the full segment list after manual speed/lock edits and recompute output times |
 
 `task_type` is `FULL_MATCH` or `SHORT`; `orientation` is `LANDSCAPE` or `PORTRAIT`.
-Rendering happens in a temporary directory and only moves into `data/videos` after
-ffprobe quality checks.
+Full matches are always landscape and default to `battlegrounds_full_replay`; a custom
+landscape template saved under Templates can be selected with `template_id`. Portrait is
+reserved for highlight shorts. Template configurations validate audio, outro and brand
+image paths (absolute and existing) and return `422` with `AUDIO_TRACK_MISSING`,
+`OUTRO_ASSET_MISSING` and similar codes; schema failures return
+`422 VALIDATION_ERROR`, and a path id that differs from the body `id` returns
+`TEMPLATE_ID_MISMATCH`. `DELETE` only removes the profile configuration, never the
+built-in template file, and returns
+`{"message": str, "reverted_to_builtin": bool}`. Rendering happens in a temporary
+directory and only moves into `data/videos` after ffprobe and EBU R128
+(-14 LUFS / -1 dBTP) checks. BGM files are selected in the render request via
+`bgm_paths` and are not written to the template; paths are validated the same way
+and included in the idempotency key. BGM tracks in `audio.tracks` only provide
+volume, fades and ducking parameters.
+
+The speed plan is derived exclusively from the template `speed` policy: `POST`
+accepts no per-request strategy or target overrides, and `PUT` only lets callers
+change per-segment speed and lock. Boundaries, segment types and protection flags
+are immutable; out-of-range speeds return `422 PLAYBACK_SEGMENT_INVALID`. The plan
+`strategy` is `CONTENT_FIRST` / `TARGET_DURATION` for segmented speed or
+`UNIFORM_SPEED` for uniform speed; a uniform plan has one BODY segment and skips
+event protection and target solving. When the template changes, `GET` returns
+`stale=true` and the UI must regenerate. Creating a
+full-match task reuses the saved plan (computing and saving one if absent); plan
+content, template configuration and BGM paths are all part of the idempotency key,
+so a template edit or speed change creates a new task. The video library exposes an
+explicit Re-render action that sends `force=true`, creates a new task and keeps the
+old video. When the target cannot be met, `reachable=false` and `warnings` report
+the estimated duration and reason without deleting any gameplay.
 
 ## Recordings
 

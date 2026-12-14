@@ -90,6 +90,9 @@ onMounted(() => {
       <RouterLink class="nav-link" to="/videos">
         <span class="nav-icon">▣</span><span>{{ t('nav.videos') }}</span>
       </RouterLink>
+      <RouterLink class="nav-link" to="/templates">
+        <span class="nav-icon">✂</span><span>{{ t('nav.templates') }}</span>
+      </RouterLink>
       <RouterLink class="nav-link" to="/recordings">
         <span class="nav-icon">▶</span><span>{{ t('nav.recordings') }}</span>
       </RouterLink>
