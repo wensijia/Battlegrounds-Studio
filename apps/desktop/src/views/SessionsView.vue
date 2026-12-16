@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -9,24 +9,29 @@ import StatusPill from '../components/StatusPill.vue'
 import { ApiError, sessionApi } from '../api'
 import type { SessionSummary } from '../api/types'
 import { useLabels } from '../i18n/labels'
+import { useAppStore } from '../stores/app'
 import { formatDateTime, formatPercent } from '../utils/format'
 
 const router = useRouter()
 const { t } = useI18n()
 const labels = useLabels()
+const store = useAppStore()
 const sessions = ref<SessionSummary[]>([])
 const total = ref(0)
 const loading = ref(true)
 const error = ref<string | null>(null)
+const notice = ref<string | null>(null)
 const filter = ref('')
 const PAGE_SIZES = [25, 50, 100]
 const PAGE_SIZE_KEY = 'bgs.sessionPageSize'
 const pageSize = ref(readPageSize())
 const page = ref(0)
 const deleting = ref<string | null>(null)
+const batchDeleting = ref(false)
 const pendingDelete = ref<SessionSummary | null>(null)
-const deleteOpen = ref(false)
+const deleteMode = ref<'single' | 'batch' | null>(null)
 const deleteFiles = ref(false)
+const selectedIds = ref<string[]>([])
 
 function readPageSize(): number {
   try {
@@ -41,6 +46,35 @@ function readPageSize(): number {
 const statusOptions = ['COMPLETED', 'RECORDING', 'FAILED', 'INTERRUPTED', 'UNAVAILABLE']
 
 const pageCount = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)))
+const selectedIdSet = computed(() => new Set(selectedIds.value))
+const selectedCount = computed(() => selectedIds.value.length)
+const selectedSessions = computed(() =>
+  sessions.value.filter((session) => selectedIdSet.value.has(session.id)),
+)
+const pageSelectedCount = computed(() => selectedSessions.value.length)
+const allPageSelected = computed(
+  () => sessions.value.length > 0 && pageSelectedCount.value === sessions.value.length,
+)
+const somePageSelected = computed(
+  () => pageSelectedCount.value > 0 && !allPageSelected.value,
+)
+const deleteOpen = computed(() => deleteMode.value !== null)
+const deleteBusy = computed(() => deleting.value !== null || batchDeleting.value)
+const deleteTitle = computed(() =>
+  deleteMode.value === 'batch'
+    ? t('sessions.batchDeleteTitle', { count: selectedCount.value })
+    : t('sessions.deleteTitle'),
+)
+const deleteMessage = computed(() =>
+  deleteMode.value === 'batch'
+    ? t('sessions.batchDeleteMessage')
+    : t('sessions.deleteMessage'),
+)
+const canDeleteFiles = computed(() =>
+  deleteMode.value === 'batch'
+    ? selectedSessions.value.some((session) => session.recording_status === 'COMPLETED')
+    : pendingDelete.value?.recording_status === 'COMPLETED',
+)
 const rangeLabel = computed(() => {
   if (!total.value) return t('sessions.noSessions')
   const start = page.value * pageSize.value + 1
@@ -65,6 +99,8 @@ function sourceTone(source: string): 'ok' | 'warn' | 'neutral' {
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
+  notice.value = null
+  selectedIds.value = []
   try {
     const result = await sessionApi.list({
       limit: pageSize.value,
@@ -115,29 +151,101 @@ function openSession(session: SessionSummary): void {
   void router.push({ name: 'session-detail', params: { id: session.id } })
 }
 
+function toggleSelected(id: string): void {
+  if (loading.value || deleteBusy.value) return
+  selectedIds.value = selectedIdSet.value.has(id)
+    ? selectedIds.value.filter((selectedId) => selectedId !== id)
+    : [...selectedIds.value, id]
+}
+
+function togglePageSelection(): void {
+  if (loading.value || deleteBusy.value) return
+  if (allPageSelected.value) {
+    const pageIds = new Set(sessions.value.map((session) => session.id))
+    selectedIds.value = selectedIds.value.filter((id) => !pageIds.has(id))
+    return
+  }
+  const next = new Set(selectedIds.value)
+  for (const session of sessions.value) next.add(session.id)
+  selectedIds.value = [...next]
+}
+
+function clearSelection(): void {
+  selectedIds.value = []
+}
+
 function askDelete(session: SessionSummary): void {
   pendingDelete.value = session
+  deleteMode.value = 'single'
   deleteFiles.value = false
-  deleteOpen.value = true
+}
+
+function askBatchDelete(): void {
+  if (!selectedCount.value || loading.value) return
+  pendingDelete.value = null
+  deleteMode.value = 'batch'
+  deleteFiles.value = false
+}
+
+function closeDeleteDialog(): void {
+  deleteMode.value = null
+  pendingDelete.value = null
+  deleteFiles.value = false
 }
 
 function cancelDelete(): void {
-  if (deleting.value) return
-  deleteOpen.value = false
-  pendingDelete.value = null
+  if (deleteBusy.value) return
+  closeDeleteDialog()
 }
 
 async function confirmDelete(): Promise<void> {
+  notice.value = null
+  if (deleteMode.value === 'batch') {
+    const ids = [...selectedIds.value]
+    if (!ids.length) {
+      closeDeleteDialog()
+      return
+    }
+    batchDeleting.value = true
+    error.value = null
+    try {
+      const result = await sessionApi.removeMany(ids, deleteFiles.value)
+      closeDeleteDialog()
+      const remaining = Math.max(0, total.value - result.deleted)
+      const lastPage = Math.max(0, Math.ceil(remaining / pageSize.value) - 1)
+      if (page.value > lastPage) page.value = lastPage
+      await load()
+      const warnings: string[] = []
+      if (result.missing_ids.length) {
+        warnings.push(t('sessions.batchDeleteMissing', { count: result.missing_ids.length }))
+      }
+      if (result.file_errors.length) {
+        warnings.push(
+          t('sessions.fileDeleteFailed', { errors: result.file_errors.join('; ') }),
+        )
+      }
+      if (warnings.length) notice.value = warnings.join(' ')
+    } catch (err) {
+      error.value = err instanceof ApiError ? err.message : t('sessions.deleteFailed')
+    } finally {
+      batchDeleting.value = false
+    }
+    return
+  }
   const session = pendingDelete.value
   if (!session) return
   deleting.value = session.id
   error.value = null
   try {
-    await sessionApi.remove(session.id, deleteFiles.value)
-    deleteOpen.value = false
-    pendingDelete.value = null
+    const result = await sessionApi.remove(session.id, deleteFiles.value)
+    closeDeleteDialog()
     if (sessions.value.length === 1 && page.value > 0) page.value -= 1
     await load()
+    if (result.file_errors.length) {
+      notice.value = t('sessions.fileDeleteFailed', {
+        errors: result.file_errors.join('; '),
+      })
+    }
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('sessions.deleteFailed')
   } finally {
@@ -148,6 +256,16 @@ async function confirmDelete(): Promise<void> {
 onMounted(() => {
   void load()
 })
+
+// The agent publishes session.ended after the recording and rank have been
+// finalized. Reload the current page and filter so a newly finished match
+// appears without a manual browser refresh.
+watch(
+  () => store.lastEvent,
+  (event) => {
+    if (event?.type === 'session.ended') void load()
+  },
+)
 </script>
 
 <template>
@@ -175,6 +293,7 @@ onMounted(() => {
   </PageHeader>
 
   <div v-if="error" class="notice notice-error">{{ error }}</div>
+  <div v-if="notice" class="notice notice-warn">{{ notice }}</div>
 
   <div v-if="loading && !sessions.length" class="stack">
     <div v-for="n in 4" :key="n" class="skeleton" />
@@ -194,27 +313,75 @@ onMounted(() => {
   </EmptyState>
 
   <template v-else>
+    <div v-if="selectedCount" class="selection-bar">
+      <span class="muted">{{ t('sessions.selectedCount', { count: selectedCount }) }}</span>
+      <div class="row">
+        <button class="btn btn-sm btn-ghost" type="button" @click="clearSelection">
+          {{ t('sessions.clearSelection') }}
+        </button>
+        <button
+          class="btn btn-sm btn-danger"
+          type="button"
+          data-testid="batch-delete"
+          :disabled="loading || deleteBusy"
+          @click="askBatchDelete"
+        >
+          {{ t('sessions.deleteSelected') }}
+        </button>
+      </div>
+    </div>
+
     <div class="table-wrap" :style="{ opacity: loading ? 0.55 : 1 }">
       <table class="table">
         <thead>
           <tr>
+            <th class="col-select">
+              <input
+                type="checkbox"
+                :checked="allPageSelected"
+                :indeterminate="somePageSelected"
+                :disabled="loading || deleteBusy"
+                :aria-label="t('sessions.selectAll')"
+                :title="t('sessions.selectAll')"
+                @change="togglePageSelection"
+              />
+            </th>
             <th>{{ t('common.started') }}</th>
             <th>{{ t('common.hero') }}</th>
+            <th class="num">{{ t('sessions.rank') }}</th>
             <th>{{ t('common.source') }}</th>
             <th>{{ t('common.recording') }}</th>
             <th>{{ t('sessions.tableAnalysis') }}</th>
             <th>{{ t('sessions.tableStopReason') }}</th>
-            <th class="num">{{ t('common.confidence') }}</th>
+            <th class="num" :title="t('sessions.confidenceHint')">
+              {{ t('common.confidence') }}
+              <span aria-hidden="true">ⓘ</span>
+            </th>
             <th style="width: 84px"></th>
           </tr>
         </thead>
         <tbody>
           <tr v-for="session in sessions" :key="session.id" @click="openSession(session)">
+            <td class="col-select" @click.stop>
+              <input
+                type="checkbox"
+                :checked="selectedIdSet.has(session.id)"
+                :disabled="loading || deleteBusy"
+                :aria-label="t('sessions.selectSession', { id: session.id })"
+                @change="toggleSelected(session.id)"
+              />
+            </td>
             <td>
               <div>{{ formatDateTime(session.started_at) }}</div>
               <div class="faint mono">{{ session.id }}</div>
             </td>
             <td>{{ session.hero_name ?? session.hero_id ?? '—' }}</td>
+            <td class="num">
+              <strong v-if="session.result_rank">
+                {{ t('sessions.rankValue', { rank: session.result_rank }) }}
+              </strong>
+              <span v-else class="faint">{{ t('sessions.rankUnknown') }}</span>
+            </td>
             <td>
               <StatusPill
                 :label="labels.source(session.source)"
@@ -237,7 +404,7 @@ onMounted(() => {
               <button
                 class="btn btn-sm btn-danger"
                 type="button"
-                :disabled="deleting === session.id"
+                :disabled="loading || deleteBusy"
                 @click.stop="askDelete(session)"
               >
                 {{ t('common.delete') }}
@@ -247,6 +414,8 @@ onMounted(() => {
         </tbody>
       </table>
     </div>
+
+    <p class="confidence-note faint">{{ t('sessions.confidenceHint') }}</p>
 
     <div class="row" style="justify-content: space-between">
       <div class="row">
@@ -283,16 +452,16 @@ onMounted(() => {
 
   <ConfirmDialog
     :open="deleteOpen"
-    :title="t('sessions.deleteTitle')"
-    :message="t('sessions.deleteMessage')"
+    :title="deleteTitle"
+    :message="deleteMessage"
     :cancel-label="t('common.cancel')"
-    :confirm-label="deleting ? t('sessions.deleting') : t('common.delete')"
-    :busy="Boolean(deleting)"
+    :confirm-label="deleteBusy ? t('sessions.deleting') : t('common.delete')"
+    :busy="deleteBusy"
     @cancel="cancelDelete"
     @confirm="confirmDelete"
   >
-    <label v-if="pendingDelete?.recording_status === 'COMPLETED'" class="checkbox checkbox-danger">
-      <input v-model="deleteFiles" type="checkbox" :disabled="Boolean(deleting)" />
+    <label v-if="canDeleteFiles" class="checkbox checkbox-danger">
+      <input v-model="deleteFiles" type="checkbox" :disabled="deleteBusy" />
       <span>
         {{ t('sessions.deleteFiles') }}
         <small>{{ t('sessions.deleteFilesHint') }}</small>
@@ -300,3 +469,37 @@ onMounted(() => {
     </label>
   </ConfirmDialog>
 </template>
+
+<style scoped>
+.selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--panel-2);
+  font-size: 13px;
+}
+
+.col-select {
+  width: 38px;
+  padding-right: 0 !important;
+  text-align: center;
+}
+
+.col-select input {
+  width: 15px;
+  height: 15px;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+
+.confidence-note {
+  margin: 8px 2px 14px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+</style>

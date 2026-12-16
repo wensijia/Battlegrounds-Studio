@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import re
 import time
 from collections.abc import Callable
 from dataclasses import replace
@@ -11,11 +10,18 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.log_discovery import LogDirCandidate, discover_log_dirs
-from app.agent.obs_recorder import Recorder, RecordingStopResult
+from app.agent.media import VideoMetadata
+from app.agent.obs_recorder import (
+    LEGACY_UNVERIFIED_MESSAGES,
+    PENDING_VERIFICATION_PREFIX,
+    Recorder,
+    RecordingStopResult,
+    probe_finalized,
+)
 from app.agent.parser import ParsedEvent, PowerLogParser
 from app.agent.state import AgentState, LogStatus
 from app.agent.tailer import PowerLogTailer
@@ -23,6 +29,7 @@ from app.core.config import Settings
 from app.core.events import EventBus
 from app.core.logging import get_logger
 from app.core.paths import StorageLayout
+from app.core.tooling import tooling_report
 from app.domain.enums import (
     AnalysisStatus,
     GameEventType,
@@ -31,7 +38,7 @@ from app.domain.enums import (
 )
 from app.models.base import utcnow
 from app.models.game import GameEvent, GameSession, LogSourceState, Recording
-from app.schemas.agent import AgentStatusOut, LogSourceOut
+from app.schemas.agent import AgentStatusOut, LogSourceOut, ToolingOut
 from app.services.config_service import ConfigService
 from app.services.profile_service import ProfileService
 
@@ -39,12 +46,15 @@ logger = get_logger(__name__)
 
 ProcessDetector = Callable[[list[str]], str | None]
 
-# Power.log ends before the client-side result animation. The LoadingScreen
-# log records the real scene transition once the player leaves the game board,
-# which is a reliable end-of-result boundary.
-_SCENE_EXIT_RE = re.compile(
-    r"OnScene(?:PreUnload|Unloaded)\(\).*prevMode=GAMEPLAY\s+nextMode=BACON"
-)
+# A recording whose file exists but could not be read at stop time is verified
+# again in the background instead of being reported as a failure.
+VERIFY_MAX_ATTEMPTS = 8
+VERIFY_BACKOFF_SECONDS = 15.0
+VERIFY_PROBE_SECONDS = 5.0
+
+#: Unanalyzed first-place sessions re-enqueued when the agent starts.
+ANALYSIS_RECOVERY_LIMIT = 3
+ANALYSIS_FLUSH_TIMEOUT = 120.0
 
 
 def detect_process(names: list[str]) -> str | None:
@@ -118,6 +128,12 @@ class CaptureAgent:
         self._discovery = discovery
 
         self._task: asyncio.Task[None] | None = None
+        self._verify_task: asyncio.Task[None] | None = None
+        self._analysis_task: asyncio.Task[None] | None = None
+        self._analysis_queue: asyncio.Queue[str] | None = None
+        self._analysis_queued: set[str] = set()
+        self._analysis_idle = asyncio.Event()
+        self._analysis_idle.set()
         self._stop_event = asyncio.Event()
         self._state = AgentState.STOPPED
         self._started_at: datetime | None = None
@@ -142,8 +158,6 @@ class CaptureAgent:
         self._log_detail: str | None = None
         self._log_size = 0
         self._last_line_at: datetime | None = None
-        self._scene_path: Path | None = None
-        self._scene_tailer: PowerLogTailer | None = None
         self._discovery_at = 0.0
         self._live_check_at = 0.0
         self._line_no = 0
@@ -159,6 +173,8 @@ class CaptureAgent:
     def status(self) -> AgentStatusOut:
         obs = self._recorder.status()
         profile = self._profiles.active_profile()
+        tools = tooling_report()
+        missing_tools = sorted(name for name, path in tools.items() if path is None)
         log = LogSourceOut(
             path=str(self._log_path) if self._log_path else None,
             exists=self._log_path is not None and self._log_path.is_file(),
@@ -178,6 +194,11 @@ class CaptureAgent:
             active_session_id=self._active_session_id,
             obs=obs,
             log_source=log,
+            tools=ToolingOut(
+                ffmpeg=tools.get("ffmpeg"),
+                ffprobe=tools.get("ffprobe"),
+                missing=missing_tools,
+            ),
             last_error=self._last_error,
             started_at=self._started_at,
             updated_at=self._updated_at,
@@ -207,6 +228,9 @@ class CaptureAgent:
         self._task = asyncio.create_task(self._run(), name="bgs-capture-agent")
         self._events.publish("agent.started", {"started_at": self._started_at.isoformat()})
         logger.info("agent_started")
+        self.schedule_verification()
+        self._ensure_analysis_worker()
+        self._enqueue_pending_analyses()
 
     async def stop(self) -> None:
         self._stop_event.set()
@@ -220,6 +244,19 @@ class CaptureAgent:
             except (asyncio.CancelledError, Exception):
                 pass
             self._task = None
+        # Cancelled after the capture loop so its final ``_finish_session`` can
+        # still enqueue; unfinished analyses are re-enqueued on the next start.
+        for task_attr in ("_analysis_task", "_verify_task"):
+            task: asyncio.Task[None] | None = getattr(self, task_attr)
+            if task is not None:
+                task.cancel()
+                with contextlib.suppress(asyncio.CancelledError, Exception):
+                    await task
+        self._analysis_task = None
+        self._verify_task = None
+        self._analysis_queue = None
+        self._analysis_queued.clear()
+        self._analysis_idle.set()
         await self._recorder.close()
         self._state = AgentState.STOPPED
         self._events.publish("agent.stopped", {})
@@ -420,7 +457,6 @@ class CaptureAgent:
         )
 
     async def _poll_log(self) -> None:
-        self._poll_scene_log()
         if self._tailer is None:
             return
         result = self._tailer.poll()
@@ -485,55 +521,6 @@ class CaptureAgent:
         self._persist_offset(result.offset, result.file_size)
         await self._handle_events(events, keep_raw)
 
-    def _open_scene_tailer(self) -> None:
-        """Watch LoadingScreen.log for the moment the game board is unloaded."""
-        self._scene_tailer = None
-        self._scene_path = None
-        if self._log_path is None:
-            return
-        path = self._log_path.parent / "LoadingScreen.log"
-        self._scene_path = path
-        if not path.is_file():
-            return
-        try:
-            offset = path.stat().st_size
-        except OSError:
-            return
-        self._scene_tailer = PowerLogTailer(
-            path,
-            offset=offset,
-            max_bytes_per_poll=self._settings.agent.catchup_max_bytes,
-        )
-
-    def _poll_scene_log(self) -> None:
-        if self._active_session_id is None:
-            return
-        if self._scene_tailer is None:
-            if self._scene_path is not None and self._scene_path.is_file():
-                self._open_scene_tailer()
-            return
-        result = self._scene_tailer.poll()
-        if result.error:
-            self._scene_tailer = None
-            return
-        if result.rotated:
-            self._open_scene_tailer()
-            return
-        if not result.lines:
-            return
-        if self._stop_reason != "GAME_ENDED":
-            return
-        for line in result.lines:
-            if not _SCENE_EXIT_RE.search(line):
-                continue
-            # The player has left the game board: the result screen has been
-            # shown, so one more second is enough to capture its final frame.
-            until = time.monotonic() + 1.0
-            if self._stop_due_monotonic is None or until < self._stop_due_monotonic:
-                self._stop_due_monotonic = until
-                logger.info("gameplay_scene_exited", session_id=self._active_session_id)
-            break
-
     def _persist_offset(self, offset: int, file_size: int) -> None:
         if self._log_path is None:
             return
@@ -580,8 +567,12 @@ class CaptureAgent:
             elif event.event_type is GameEventType.GAME_ENDED:
                 if self._active_session_id is not None and self._stop_due_monotonic is None:
                     values = self._config.values()
-                    self._stop_due_monotonic = (
-                        time.monotonic() + max(0.0, values.capture_post_game_max_wait_seconds)
+                    # Power.log's GAME_ENDED is emitted as the result animation
+                    # begins. Keep recording for a short configurable tail, then
+                    # stop automatically without waiting for the player to click
+                    # through the result screen.
+                    self._stop_due_monotonic = time.monotonic() + max(
+                        0.0, values.capture_post_game_delay_seconds
                     )
                     self._stop_reason = "GAME_ENDED"
                     self._pending_result = str(event.payload.get("result") or "") or None
@@ -725,7 +716,6 @@ class CaptureAgent:
         self._pending_rank = None
         self._stop_due_monotonic = None
         self._recording_triggered = False
-        self._open_scene_tailer()
         should_start = (
             start_recording
             if start_recording is not None
@@ -847,11 +837,17 @@ class CaptureAgent:
                         recording_row.output_path = (
                             str(result.source_path) if result.source_path else None
                         )
-                        recording_row.status = (
-                            RecordingStatus.COMPLETED.value
-                            if metadata is not None and metadata.playable and not result.error
-                            else RecordingStatus.FAILED.value
+                        awaiting_verification = bool(
+                            result.error
+                            and result.error.startswith(PENDING_VERIFICATION_PREFIX)
                         )
+                        if metadata is not None and metadata.playable and not result.error:
+                            new_status = RecordingStatus.COMPLETED.value
+                        elif awaiting_verification:
+                            new_status = RecordingStatus.PENDING.value
+                        else:
+                            new_status = RecordingStatus.FAILED.value
+                        recording_row.status = new_status
                         recording_row.duration_ms = result.duration_ms
                         recording_row.ended_at = ended_at
                         recording_row.error_message = result.error
@@ -864,6 +860,8 @@ class CaptureAgent:
                                 else None
                             )
                             recording_row.fps = metadata.fps
+                        elif result.file_size is not None:
+                            recording_row.file_size = result.file_size
                         status = RecordingStatus(recording_row.status)
                 elif recording_row is not None:
                     if recording_row.status == RecordingStatus.STARTING.value:
@@ -900,27 +898,16 @@ class CaptureAgent:
                 else None,
             },
         )
+        if status == RecordingStatus.PENDING:
+            self.schedule_verification()
         if (
             self._settings.analysis_auto_first_place
             and effective_rank == 1
             and status == RecordingStatus.COMPLETED
         ):
-            try:
-                from app.services.analysis_service import AnalysisService
-
-                service = AnalysisService(
-                    self._settings, self._layout, self._session_factory
-                )
-                await asyncio.to_thread(
-                    service.analyze_session, session_id, "AUTO_FIRST_PLACE", False
-                )
-                logger.info("analysis_auto_started", session_id=session_id)
-            except Exception:
-                logger.exception("analysis_auto_failed", session_id=session_id)
+            self.enqueue_auto_analysis(session_id)
         self._active_session_id = None
         self._active_recording_id = None
-        self._scene_tailer = None
-        self._scene_path = None
         self._pending_result = None
         self._pending_rank = None
         self._stop_reason = "GAME_ENDED"
@@ -1000,6 +987,285 @@ class CaptureAgent:
                     logger.warning("recovered_open_sessions", count=len(open_sessions))
         except Exception:
             logger.exception("recovery_failed")
+
+    # ----------------------------------------------------------- verification
+    def schedule_verification(self) -> None:
+        """Re-probe recordings that exist on disk but could not be verified.
+
+        ``ffprobe`` can fail while OBS still finishes a file, when the tool was
+        installed after the terminal that launched the API, or under a
+        transient antivirus lock. The file itself is often fine, so the agent
+        keeps retrying in the background instead of reporting a hard failure.
+        """
+
+        if self._verify_task is not None and not self._verify_task.done():
+            return
+        self._verify_task = asyncio.create_task(
+            self._verify_pending_recordings(), name="bgs-recording-verifier"
+        )
+
+    def _pending_verifications(self) -> list[tuple[str, str, str]]:
+        try:
+            with self._session_factory() as db:
+                rows = db.scalars(
+                    select(Recording).where(
+                        Recording.source_path.is_not(None),
+                        or_(
+                            Recording.error_message.like(
+                                f"{PENDING_VERIFICATION_PREFIX}%"
+                            ),
+                            and_(
+                                Recording.status == RecordingStatus.FAILED.value,
+                                Recording.error_message.in_(LEGACY_UNVERIFIED_MESSAGES),
+                            ),
+                        ),
+                    )
+                ).all()
+        except Exception:
+            logger.exception("verification_lookup_failed")
+            return []
+        return [
+            (row.id, row.session_id, row.source_path)
+            for row in rows
+            if row.source_path
+        ]
+
+    async def _verify_pending_recordings(self) -> None:
+        reasons: dict[str, str] = {}
+        failures = 0
+        while failures < VERIFY_MAX_ATTEMPTS:
+            pending = self._pending_verifications()
+            if not pending:
+                return
+            remaining: dict[str, str] = {}
+            verified: list[str] = []
+            for recording_id, session_id, path_text in pending:
+                path = Path(path_text)
+                try:
+                    probe = await probe_finalized(
+                        path, timeout_seconds=VERIFY_PROBE_SECONDS
+                    )
+                except Exception as exc:  # never kill the verification pass
+                    logger.exception(
+                        "verification_probe_failed", recording_id=recording_id
+                    )
+                    remaining[recording_id] = f"probe crashed: {exc}"
+                    continue
+                metadata = probe.metadata
+                if metadata is not None and metadata.playable:
+                    self._apply_verification(
+                        recording_id, session_id, path, metadata
+                    )
+                    verified.append(session_id)
+                else:
+                    remaining[recording_id] = probe.reason or "unknown probe failure"
+            if verified:
+                logger.info("recordings_verified", count=len(verified))
+                for session_id in verified:
+                    self.enqueue_auto_analysis(session_id)
+            if not remaining:
+                continue
+            reasons.update(remaining)
+            failures += 1
+            if failures < VERIFY_MAX_ATTEMPTS:
+                await asyncio.sleep(VERIFY_BACKOFF_SECONDS * failures)
+        # Only rows that are still unverified may fail: a later round can have
+        # healed a recording that failed earlier.
+        for recording_id, _session_id, _path in self._pending_verifications():
+            self._fail_verification(
+                recording_id, reasons.get(recording_id, "unknown probe failure")
+            )
+
+    def _auto_analysis_eligible(self, session_id: str) -> bool:
+        """Whether a verified recording should still trigger auto analysis."""
+
+        if not self._settings.analysis_auto_first_place:
+            return False
+        try:
+            with self._session_factory() as db:
+                game = db.get(GameSession, session_id)
+                if game is None or game.deleted_at is not None:
+                    return False
+                return (
+                    game.recording_status == RecordingStatus.COMPLETED.value
+                    and game.result_rank == 1
+                    and game.analysis_status == AnalysisStatus.PENDING.value
+                )
+        except Exception:
+            logger.exception("auto_analysis_check_failed", session_id=session_id)
+            return False
+
+    async def _start_auto_analysis(self, session_id: str) -> None:
+        try:
+            from app.services.analysis_service import AnalysisService
+
+            service = AnalysisService(
+                self._settings, self._layout, self._session_factory
+            )
+            await asyncio.to_thread(
+                service.analyze_session, session_id, "AUTO_FIRST_PLACE", False
+            )
+            logger.info("analysis_auto_started", session_id=session_id)
+        except Exception:
+            logger.exception("analysis_auto_failed", session_id=session_id)
+
+    # --------------------------------------------------------------- analysis
+    def _ensure_analysis_worker(self) -> asyncio.Queue[str]:
+        """Create the single-worker auto-analysis queue on demand."""
+
+        if self._analysis_queue is None:
+            self._analysis_queue = asyncio.Queue()
+        if self._analysis_task is None or self._analysis_task.done():
+            self._analysis_task = asyncio.create_task(
+                self._analysis_worker(), name="bgs-auto-analysis"
+            )
+        return self._analysis_queue
+
+    def enqueue_auto_analysis(self, session_id: str) -> None:
+        """Queue an automatic analysis without blocking the capture loop.
+
+        Analyses take minutes; awaiting them delayed the next game's recording
+        start. The queue keeps one job at a time and de-duplicates by session,
+        and the database stays the source of truth so a restart re-enqueues any
+        first-place session that was never analyzed.
+        """
+
+        if session_id in self._analysis_queued:
+            return
+        self._analysis_queued.add(session_id)
+        self._analysis_idle.clear()
+        self._ensure_analysis_worker().put_nowait(session_id)
+        logger.info("auto_analysis_queued", session_id=session_id)
+
+    async def _analysis_worker(self) -> None:
+        queue = self._analysis_queue
+        assert queue is not None
+        while True:
+            session_id = await queue.get()
+            try:
+                if self._auto_analysis_eligible(session_id):
+                    await self._start_auto_analysis(session_id)
+                else:
+                    logger.info("auto_analysis_skipped", session_id=session_id)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                logger.exception("auto_analysis_job_failed", session_id=session_id)
+            finally:
+                self._analysis_queued.discard(session_id)
+                queue.task_done()
+                if queue.empty():
+                    self._analysis_idle.set()
+
+    async def flush_analysis_jobs(self) -> None:
+        """Wait until the analysis queue is drained (shutdown and tests)."""
+
+        if self._analysis_task is None:
+            return
+        try:
+            await asyncio.wait_for(
+                self._analysis_idle.wait(), ANALYSIS_FLUSH_TIMEOUT
+            )
+        except TimeoutError:
+            logger.warning("analysis_queue_flush_timeout")
+
+    def _enqueue_pending_analyses(self) -> None:
+        """Re-enqueue first-place sessions a previous run never analyzed."""
+
+        if not self._settings.analysis_auto_first_place:
+            return
+        try:
+            with self._session_factory() as db:
+                rows = db.scalars(
+                    select(GameSession)
+                    .where(
+                        GameSession.deleted_at.is_(None),
+                        GameSession.recording_status
+                        == RecordingStatus.COMPLETED.value,
+                        GameSession.analysis_status == AnalysisStatus.PENDING.value,
+                        GameSession.result_rank == 1,
+                    )
+                    .order_by(GameSession.ended_at.desc())
+                    .limit(ANALYSIS_RECOVERY_LIMIT)
+                ).all()
+                session_ids = [row.id for row in rows]
+        except Exception:
+            logger.exception("analysis_queue_recover_failed")
+            return
+        for session_id in session_ids:
+            self.enqueue_auto_analysis(session_id)
+        if session_ids:
+            logger.info("analysis_queue_recovered", count=len(session_ids))
+
+    def _apply_verification(
+        self,
+        recording_id: str,
+        session_id: str,
+        path: Path,
+        metadata: VideoMetadata,
+    ) -> None:
+        try:
+            with self._session_factory() as db:
+                recording = db.get(Recording, recording_id)
+                if recording is None:
+                    return
+                recording.status = RecordingStatus.COMPLETED.value
+                recording.error_message = None
+                recording.file_size = metadata.file_size
+                recording.codec = metadata.codec
+                recording.resolution = (
+                    f"{metadata.width}x{metadata.height}"
+                    if metadata.width and metadata.height
+                    else None
+                )
+                recording.fps = metadata.fps
+                if metadata.duration_ms:
+                    recording.duration_ms = metadata.duration_ms
+                game = db.get(GameSession, session_id)
+                if game is not None and game.deleted_at is None:
+                    game.recording_status = RecordingStatus.COMPLETED.value
+                    game.error_message = None
+                db.commit()
+        except Exception:
+            logger.exception("recording_verification_failed", recording_id=recording_id)
+            return
+        logger.info(
+            "recording_verified",
+            recording_id=recording_id,
+            session_id=session_id,
+            path=str(path),
+        )
+        self._events.publish(
+            "recording.verified",
+            {
+                "session_id": session_id,
+                "recording_id": recording_id,
+                "recording_path": str(path),
+            },
+        )
+
+    def _fail_verification(self, recording_id: str, reason: str) -> None:
+        message = f"Recording file could not be verified: {reason}"
+        try:
+            with self._session_factory() as db:
+                recording = db.get(Recording, recording_id)
+                if recording is None:
+                    return
+                recording.status = RecordingStatus.FAILED.value
+                recording.error_message = message
+                game = db.get(GameSession, recording.session_id)
+                if game is not None and game.deleted_at is None:
+                    game.recording_status = RecordingStatus.FAILED.value
+                    game.error_message = message
+                db.commit()
+        except Exception:
+            logger.exception("recording_verification_update_failed")
+            return
+        logger.warning(
+            "recording_verification_exhausted",
+            recording_id=recording_id,
+            reason=reason,
+        )
 
     async def _shutdown_session(self) -> None:
         if self._active_session_id is not None:

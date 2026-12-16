@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.errors import UnavailableError
+from app.core.logging import get_logger
+from app.core.tooling import resolve_tool
+
+logger = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,10 +24,25 @@ class VideoMetadata:
     playable: bool
 
 
-async def probe_video(path: Path, timeout_seconds: float = 30.0) -> VideoMetadata | None:
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe is None or not await asyncio.to_thread(path.exists):
-        return None
+@dataclass(frozen=True, slots=True)
+class ProbeOutcome:
+    """Probe result plus the reason a probe could not read the file."""
+
+    metadata: VideoMetadata | None
+    error: str | None
+
+
+async def probe_video_detailed(
+    path: Path, timeout_seconds: float = 30.0
+) -> ProbeOutcome:
+    ffprobe = resolve_tool("ffprobe")
+    if ffprobe is None:
+        return ProbeOutcome(
+            None,
+            "ffprobe was not found. Install FFmpeg or set BGS_FFPROBE_PATH.",
+        )
+    if not await asyncio.to_thread(path.is_file):
+        return ProbeOutcome(None, f"{path} does not exist")
     command = [
         ffprobe,
         "-v",
@@ -43,15 +61,20 @@ async def probe_video(path: Path, timeout_seconds: float = 30.0) -> VideoMetadat
             timeout=timeout_seconds,
             check=False,
         )
-    except (TimeoutError, OSError, subprocess.TimeoutExpired):
-        return None
+    except (TimeoutError, OSError, subprocess.TimeoutExpired) as exc:
+        return ProbeOutcome(None, f"ffprobe could not run on {path}: {exc}")
     if completed.returncode != 0:
-        return None
+        detail = completed.stderr.decode("utf-8", errors="replace").strip()[-300:]
+        return ProbeOutcome(
+            None,
+            f"ffprobe exited with code {completed.returncode} for {path}"
+            + (f": {detail}" if detail else ""),
+        )
     stdout = completed.stdout
     try:
         payload = json.loads(stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
-        return None
+        return ProbeOutcome(None, f"ffprobe returned invalid JSON for {path}")
     streams = payload.get("streams") or []
     video = next((s for s in streams if s.get("codec_type") == "video"), None)
     fmt = payload.get("format") or {}
@@ -68,21 +91,31 @@ async def probe_video(path: Path, timeout_seconds: float = 30.0) -> VideoMetadat
         size = (await asyncio.to_thread(path.stat)).st_size
     except OSError:
         size = 0
-    return VideoMetadata(
-        duration_ms=int(duration * 1000),
-        codec=video.get("codec_name") if video else None,
-        width=video.get("width") if video else None,
-        height=video.get("height") if video else None,
-        fps=fps,
-        file_size=size,
-        playable=bool(video) and duration > 0,
+    return ProbeOutcome(
+        VideoMetadata(
+            duration_ms=int(duration * 1000),
+            codec=video.get("codec_name") if video else None,
+            width=video.get("width") if video else None,
+            height=video.get("height") if video else None,
+            fps=fps,
+            file_size=size,
+            playable=bool(video) and duration > 0,
+        ),
+        None,
     )
+
+
+async def probe_video(path: Path, timeout_seconds: float = 30.0) -> VideoMetadata | None:
+    outcome = await probe_video_detailed(path, timeout_seconds=timeout_seconds)
+    if outcome.metadata is None:
+        logger.debug("video_probe_failed", path=str(path), reason=outcome.error)
+    return outcome.metadata
 
 
 async def render_mock_recording(
     destination: Path, duration_seconds: float, timeout_seconds: float = 120.0
 ) -> VideoMetadata:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None:
         raise UnavailableError(
             "FFmpeg is required to render mock recordings",

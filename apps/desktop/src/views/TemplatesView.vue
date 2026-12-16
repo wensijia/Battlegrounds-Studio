@@ -65,8 +65,17 @@ const targetMinutes = computed<number>({
 function syncSpeedMode(mode: 'segmented' | 'uniform'): void {
   if (mode === 'segmented' && draft.value.speed.enabled) {
     draft.value.speed.uniform.enabled = false
+    draft.value.time_splice.enabled = false
   } else if (mode === 'uniform' && draft.value.speed.uniform.enabled) {
     draft.value.speed.enabled = false
+    draft.value.time_splice.enabled = false
+  }
+}
+
+function syncTimeSpliceMode(): void {
+  if (draft.value.time_splice.enabled) {
+    draft.value.speed.enabled = false
+    draft.value.speed.uniform.enabled = false
   }
 }
 
@@ -143,6 +152,7 @@ function blankTemplate(): ReplayTemplate {
       lines: [textLine('感谢观看 · 喜欢的话记得点赞', 64, '#FF7AC8')],
     },
     outro: {
+      enabled: true,
       mode: 'generated',
       asset_path: null,
       duration_ms: 5500,
@@ -150,6 +160,26 @@ function blankTemplate(): ReplayTemplate {
       hard_cut: true,
       dim: 0.35,
       lines: [textLine('感谢观看', 88, '#FF7AC8')],
+    },
+    cover: {
+      enabled: true,
+      title_override: '',
+      subtitle_override: '',
+      show_brand: true,
+      brand_badge: 'B',
+      brand_text: 'BATTLEGROUNDS STUDIO',
+      show_hero: true,
+      show_rank: true,
+      show_duration: true,
+      show_date: true,
+      show_evidence: true,
+      evidence_text: '由 Power.log 与本地录像生成 · 事件证据分级',
+      background_top: '#0C0E12',
+      background_bottom: '#261F16',
+      accent_color: '#F0B44A',
+      title_color: '#FFFFFF',
+      text_color: '#D6D0C4',
+      footer_color: '#949088',
     },
     audio: {
       target_lufs: -14,
@@ -208,6 +238,12 @@ function blankTemplate(): ReplayTemplate {
       fade_to_black_ms: 1000,
       allow_upscale: false,
     },
+    time_splice: {
+      enabled: false,
+      max_segments: 8,
+      default_gap_mode: 'FAST_FORWARD',
+      default_gap_speed: 2,
+    },
     speed: {
       enabled: false,
       uniform: {
@@ -245,6 +281,21 @@ function blankTemplate(): ReplayTemplate {
 
 function clone(value: ReplayTemplate): ReplayTemplate {
   return JSON.parse(JSON.stringify(value)) as ReplayTemplate
+}
+
+function normalizeTemplate(value: ReplayTemplate): ReplayTemplate {
+  const template = clone(value)
+  const defaults = blankTemplate()
+  template.cover = { ...defaults.cover, ...(template.cover ?? {}) }
+  template.time_splice = { ...defaults.time_splice, ...(template.time_splice ?? {}) }
+  if (typeof template.outro.enabled !== 'boolean') {
+    template.outro.enabled = template.outro.mode !== 'none'
+  }
+  if (template.outro.mode === 'none') {
+    template.outro.enabled = false
+    template.outro.mode = 'generated'
+  }
+  return template
 }
 
 function trimOrNull(value: string | null): string | null {
@@ -313,7 +364,7 @@ async function loadDetail(id: string): Promise<void> {
   try {
     const detail = await videoApi.template(id)
     selectedId.value = id
-    draft.value = clone(detail.template)
+    draft.value = normalizeTemplate(detail.template)
     detailIsOverride.value = detail.is_override
     isNew.value = false
     loaded.value = true
@@ -405,6 +456,8 @@ function normalizedDraft(): ReplayTemplate {
   payload.name = payload.name.trim()
   payload.opening.brand_image = trimOrNull(payload.opening.brand_image)
   payload.outro.asset_path = trimOrNull(payload.outro.asset_path)
+  payload.cover.title_override = payload.cover.title_override.trim()
+  payload.cover.subtitle_override = payload.cover.subtitle_override.trim()
   payload.audio.tracks.forEach((track) => {
     track.path = trimOrNull(track.path)
     if (track.kind === 'bgm') {
@@ -435,7 +488,7 @@ async function save(): Promise<void> {
   try {
     const detail = await videoApi.saveTemplate(payload.id, payload)
     selectedId.value = payload.id
-    draft.value = clone(detail.template)
+    draft.value = normalizeTemplate(detail.template)
     detailIsOverride.value = detail.is_override
     isNew.value = false
     templates.value = await videoApi.templates()
@@ -538,7 +591,7 @@ function applyJson(): void {
   selectedId.value = exists ? candidate.id : null
   isNew.value = !exists
   detailIsOverride.value = exists
-  draft.value = candidate
+  draft.value = normalizeTemplate(candidate)
   loaded.value = true
   message.value = t('templatesView.jsonApplied')
 }
@@ -635,6 +688,10 @@ onMounted(() => {
           {{ formatDuration(item.interaction_ms) }} ·
           {{ formatDuration(item.outro_ms) }}
         </span>
+        <span v-if="item.time_splice_enabled" class="muted small">
+          {{ t('templatesView.timeSpliceBadge') }} · {{ item.time_splice_max_segments }}
+          {{ t('templatesView.timeSpliceRangeUnit') }}
+        </span>
       </button>
     </aside>
 
@@ -713,6 +770,168 @@ onMounted(() => {
               />
             </div>
           </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>{{ t('templatesView.cover') }}</h2>
+            <span class="spacer" />
+            <label class="checkbox inline">
+              <input v-model="draft.cover.enabled" type="checkbox" />
+              <span>{{ t('templatesView.enabled') }}</span>
+            </label>
+          </div>
+          <p class="muted small">{{ t('templatesView.coverEnabledHint') }}</p>
+          <template v-if="draft.cover.enabled">
+            <div class="form-grid">
+              <div class="field">
+                <label for="cover-title">{{ t('templatesView.coverTitleOverride') }}</label>
+                <input id="cover-title" v-model="draft.cover.title_override" class="input" type="text" />
+              </div>
+              <div class="field">
+                <label for="cover-subtitle">{{ t('templatesView.coverSubtitleOverride') }}</label>
+                <input
+                  id="cover-subtitle"
+                  v-model="draft.cover.subtitle_override"
+                  class="input"
+                  type="text"
+                />
+              </div>
+              <div class="field">
+                <label for="cover-brand-badge">{{ t('templatesView.coverBrandBadge') }}</label>
+                <input id="cover-brand-badge" v-model="draft.cover.brand_badge" class="input" type="text" />
+              </div>
+              <div class="field">
+                <label for="cover-brand-text">{{ t('templatesView.coverBrandText') }}</label>
+                <input id="cover-brand-text" v-model="draft.cover.brand_text" class="input" type="text" />
+              </div>
+              <div class="field">
+                <label for="cover-evidence">{{ t('templatesView.coverEvidenceText') }}</label>
+                <input
+                  id="cover-evidence"
+                  v-model="draft.cover.evidence_text"
+                  class="input"
+                  type="text"
+                />
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_brand" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowBrand') }}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_hero" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowHero') }}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_rank" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowRank') }}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_duration" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowDuration') }}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_date" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowDate') }}</span>
+                </label>
+              </div>
+              <div class="field">
+                <label class="checkbox inline">
+                  <input v-model="draft.cover.show_evidence" type="checkbox" />
+                  <span>{{ t('templatesView.coverShowEvidence') }}</span>
+                </label>
+              </div>
+            </div>
+            <div class="form-grid">
+              <div class="field">
+                <label for="cover-bg-top">{{ t('templatesView.coverBackgroundTop') }}</label>
+                <div class="color-row">
+                  <span
+                    class="swatch"
+                    :style="{ background: cssColor(draft.cover.background_top) }"
+                  />
+                  <input
+                    id="cover-bg-top"
+                    v-model="draft.cover.background_top"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="cover-bg-bottom">{{ t('templatesView.coverBackgroundBottom') }}</label>
+                <div class="color-row">
+                  <span
+                    class="swatch"
+                    :style="{ background: cssColor(draft.cover.background_bottom) }"
+                  />
+                  <input
+                    id="cover-bg-bottom"
+                    v-model="draft.cover.background_bottom"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="cover-accent">{{ t('templatesView.coverAccentColor') }}</label>
+                <div class="color-row">
+                  <span class="swatch" :style="{ background: cssColor(draft.cover.accent_color) }" />
+                  <input
+                    id="cover-accent"
+                    v-model="draft.cover.accent_color"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="cover-title-color">{{ t('templatesView.coverTitleColor') }}</label>
+                <div class="color-row">
+                  <span class="swatch" :style="{ background: cssColor(draft.cover.title_color) }" />
+                  <input
+                    id="cover-title-color"
+                    v-model="draft.cover.title_color"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="cover-text-color">{{ t('templatesView.coverTextColor') }}</label>
+                <div class="color-row">
+                  <span class="swatch" :style="{ background: cssColor(draft.cover.text_color) }" />
+                  <input
+                    id="cover-text-color"
+                    v-model="draft.cover.text_color"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+              <div class="field">
+                <label for="cover-footer-color">{{ t('templatesView.coverFooterColor') }}</label>
+                <div class="color-row">
+                  <span class="swatch" :style="{ background: cssColor(draft.cover.footer_color) }" />
+                  <input
+                    id="cover-footer-color"
+                    v-model="draft.cover.footer_color"
+                    class="input mono"
+                    type="text"
+                  />
+                </div>
+              </div>
+            </div>
+          </template>
         </div>
 
         <div class="card">
@@ -988,6 +1207,11 @@ onMounted(() => {
         <div class="card">
           <div class="card-head">
             <h2>{{ t('templatesView.outro') }}</h2>
+            <span class="spacer" />
+            <label class="checkbox inline">
+              <input v-model="draft.outro.enabled" type="checkbox" />
+              <span>{{ t('templatesView.enabled') }}</span>
+            </label>
           </div>
           <div class="form-grid">
             <div class="field">
@@ -996,7 +1220,6 @@ onMounted(() => {
                 <option value="generated">{{ t('templatesView.outroGenerated') }}</option>
                 <option value="image">{{ t('templatesView.outroImage') }}</option>
                 <option value="video">{{ t('templatesView.outroVideo') }}</option>
-                <option value="none">{{ t('templatesView.outroNone') }}</option>
               </select>
             </div>
             <div v-if="draft.outro.mode === 'image' || draft.outro.mode === 'video'" class="field">
@@ -1500,8 +1723,19 @@ onMounted(() => {
               />
               <span>{{ t('templatesView.speedEnabled') }}</span>
             </label>
+            <label class="checkbox inline">
+              <input
+                v-model="draft.time_splice.enabled"
+                type="checkbox"
+                @change="syncTimeSpliceMode"
+              />
+              <span>{{ t('templatesView.timeSpliceEnabled') }}</span>
+            </label>
           </div>
-          <p v-if="draft.speed.uniform.enabled" class="muted small">
+          <p v-if="draft.time_splice.enabled" class="muted small">
+            {{ t('templatesView.timeSpliceHint') }}
+          </p>
+          <p v-else-if="draft.speed.uniform.enabled" class="muted small">
             {{ t('templatesView.speedUniformHint') }}
           </p>
           <p v-else-if="draft.speed.enabled" class="muted small">
@@ -1522,6 +1756,56 @@ onMounted(() => {
               />
             </div>
           </div>
+          <fieldset v-if="draft.time_splice.enabled" class="speed-fields">
+            <p class="muted small">{{ t('templatesView.timeSpliceMutexNote') }}</p>
+            <div class="form-grid">
+              <div class="field">
+                <label for="time-splice-max-segments">
+                  {{ t('templatesView.timeSpliceMaxSegments') }}
+                </label>
+                <input
+                  id="time-splice-max-segments"
+                  v-model.number="draft.time_splice.max_segments"
+                  class="input"
+                  type="number"
+                  min="1"
+                  max="16"
+                  step="1"
+                />
+              </div>
+              <div class="field">
+                <label for="time-splice-gap-mode">
+                  {{ t('templatesView.timeSpliceDefaultGapMode') }}
+                </label>
+                <select
+                  id="time-splice-gap-mode"
+                  v-model="draft.time_splice.default_gap_mode"
+                  class="select"
+                >
+                  <option value="FAST_FORWARD">
+                    {{ t('templatesView.timeSpliceFastForward') }}
+                  </option>
+                  <option value="REMOVE">{{ t('templatesView.timeSpliceRemove') }}</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="time-splice-gap-speed">
+                  {{ t('templatesView.timeSpliceDefaultGapSpeed') }}
+                </label>
+                <input
+                  id="time-splice-gap-speed"
+                  v-model.number="draft.time_splice.default_gap_speed"
+                  class="input"
+                  type="number"
+                  min="1.1"
+                  max="8"
+                  step="0.1"
+                  :disabled="draft.time_splice.default_gap_mode === 'REMOVE'"
+                />
+              </div>
+            </div>
+            <p class="muted small">{{ t('templatesView.timeSpliceConfigHint') }}</p>
+          </fieldset>
           <fieldset v-if="draft.speed.enabled" class="speed-fields">
           <div class="form-grid">
             <div class="field">

@@ -53,6 +53,8 @@ class ObsClient(Protocol):
 
     async def stop_record(self) -> str | None: ...
 
+    async def get_record_status(self) -> dict[str, Any]: ...
+
     async def get_version(self) -> dict[str, Any]: ...
 
 
@@ -270,6 +272,9 @@ class MockObsClient:
             "obsVersion": "30.0.0-mock",
             "obsWebSocketVersion": "5.x-mock",
         }
+
+    async def get_record_status(self) -> dict[str, Any]:
+        return {"outputActive": self._started_at is not None}
 
     async def start_record(self, session_id: str | None = None) -> None:
         self._connected = True

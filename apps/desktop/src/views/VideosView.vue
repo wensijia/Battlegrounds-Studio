@@ -3,11 +3,18 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import EmptyState from '../components/EmptyState.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatCard from '../components/StatCard.vue'
 import StatusPill from '../components/StatusPill.vue'
-import { ApiError, videoApi } from '../api'
-import type { VideoAsset, VideoTask, VideoTemplateSummary } from '../api/types'
+import TimeSpliceDialog from '../components/TimeSpliceDialog.vue'
+import { ApiError, recordingApi, sessionApi, videoApi } from '../api'
+import type {
+  TimeSpliceSelection,
+  VideoAsset,
+  VideoTask,
+  VideoTemplateSummary,
+} from '../api/types'
 import { useLabels } from '../i18n/labels'
 import { formatBytes, formatDateTime, formatDuration, formatTime } from '../utils/format'
 
@@ -19,7 +26,22 @@ const tasks = ref<VideoTask[]>([])
 const templates = ref<VideoTemplateSummary[]>([])
 const loading = ref(true)
 const error = ref<string | null>(null)
+const warning = ref<string | null>(null)
 const acting = ref<string | null>(null)
+const pendingDelete = ref<VideoAsset | null>(null)
+const deleteOpen = ref(false)
+const deleteFiles = ref(false)
+const deleting = ref<string | null>(null)
+const spliceOpen = ref(false)
+const spliceBusy = ref(false)
+const spliceError = ref<string | null>(null)
+const spliceVideoSrc = ref('')
+const spliceDurationMs = ref(0)
+const pendingRerender = ref<{
+  sessionId: string
+  templateId: string
+  assetId: string
+} | null>(null)
 let timer: ReturnType<typeof setInterval> | null = null
 
 const activeTasks = computed(() =>
@@ -27,6 +49,18 @@ const activeTasks = computed(() =>
 )
 const storageBytes = computed(() =>
   assets.value.reduce((total, asset) => total + (asset.file_size ?? 0), 0),
+)
+const spliceTemplate = computed(() =>
+  pendingRerender.value
+    ? templates.value.find((item) => item.id === pendingRerender.value?.templateId)
+    : undefined,
+)
+const spliceMaxSegments = computed(() => spliceTemplate.value?.time_splice_max_segments ?? 8)
+const spliceDefaultGapMode = computed(
+  () => spliceTemplate.value?.time_splice_default_gap_mode ?? 'FAST_FORWARD',
+)
+const spliceDefaultGapSpeed = computed(
+  () => spliceTemplate.value?.time_splice_default_gap_speed ?? 2,
 )
 
 function templateLabel(templateId: string | null | undefined): string {
@@ -77,6 +111,9 @@ function detailText(task: VideoTask): string {
 }
 
 function templateSpeedLabel(tpl: VideoTemplateSummary): string {
+  if (tpl.time_splice_enabled) {
+    return t('videosView.speedTimeSplice', { count: tpl.time_splice_max_segments })
+  }
   if (tpl.speed_uniform_enabled) {
     return t('videosView.speedUniform', { speed: tpl.speed_uniform_speed })
   }
@@ -121,22 +158,133 @@ async function cancel(task: VideoTask): Promise<void> {
   }
 }
 
-async function rerender(asset: VideoAsset): Promise<void> {
-  if (!asset.session_id) return
-  acting.value = asset.id
+async function createRerender(
+  sessionId: string,
+  templateId: string,
+  selection?: TimeSpliceSelection,
+): Promise<string | null> {
   try {
     await videoApi.create({
-      session_id: asset.session_id,
+      session_id: sessionId,
       task_type: 'FULL_MATCH',
       orientation: 'LANDSCAPE',
-      template_id: asset.template_id ?? 'battlegrounds_full_replay',
+      template_id: templateId,
       force: true,
+      ...(selection ? { time_splice: selection } : {}),
     })
+    return null
+  } catch (err) {
+    return err instanceof ApiError ? err.message : t('videosView.actionFailed')
+  }
+}
+
+async function rerender(asset: VideoAsset): Promise<void> {
+  if (!asset.session_id) return
+  const templateId = asset.template_id ?? 'battlegrounds_full_replay'
+  const template = templates.value.find((item) => item.id === templateId)
+  if (template?.time_splice_enabled) {
+    acting.value = asset.id
+    error.value = null
+    spliceError.value = null
+    try {
+      const detail = await sessionApi.get(asset.session_id)
+      const recording = detail.recording
+      spliceVideoSrc.value =
+        recording &&
+        recording.status === 'COMPLETED' &&
+        recording.file_exists &&
+        !recording.error_message
+          ? recordingApi.fileUrl(recording.id)
+          : ''
+      spliceDurationMs.value = recording?.duration_ms ?? 0
+      pendingRerender.value = {
+        sessionId: asset.session_id,
+        templateId,
+        assetId: asset.id,
+      }
+      spliceOpen.value = true
+    } catch (err) {
+      error.value = err instanceof ApiError ? err.message : t('videosView.actionFailed')
+    } finally {
+      acting.value = null
+    }
+    return
+  }
+  acting.value = asset.id
+  error.value = null
+  try {
+    const message = await createRerender(asset.session_id, templateId)
+    if (message) error.value = message
+    else await load(true)
+  } finally {
+    acting.value = null
+  }
+}
+
+async function confirmRerenderSplice(selection: TimeSpliceSelection): Promise<void> {
+  const pending = pendingRerender.value
+  if (!pending) return
+  spliceBusy.value = true
+  spliceError.value = null
+  error.value = null
+  try {
+    const message = await createRerender(
+      pending.sessionId,
+      pending.templateId,
+      selection,
+    )
+    if (message) {
+      spliceError.value = message
+      error.value = message
+    } else {
+      spliceOpen.value = false
+      pendingRerender.value = null
+      await load(true)
+    }
+  } finally {
+    spliceBusy.value = false
+  }
+}
+
+function cancelRerenderSplice(): void {
+  if (spliceBusy.value) return
+  spliceOpen.value = false
+  spliceError.value = null
+  pendingRerender.value = null
+}
+
+function askDelete(asset: VideoAsset): void {
+  pendingDelete.value = asset
+  deleteFiles.value = false
+  deleteOpen.value = true
+}
+
+function cancelDelete(): void {
+  if (deleting.value) return
+  deleteOpen.value = false
+  pendingDelete.value = null
+}
+
+async function confirmDelete(): Promise<void> {
+  const asset = pendingDelete.value
+  if (!asset) return
+  deleting.value = asset.id
+  error.value = null
+  warning.value = null
+  try {
+    const result = await videoApi.remove(asset.id, deleteFiles.value)
+    if (result.file_errors.length > 0) {
+      warning.value = t('videosView.deleteFileErrors', {
+        errors: result.file_errors.join('; '),
+      })
+    }
+    deleteOpen.value = false
+    pendingDelete.value = null
     await load(true)
   } catch (err) {
     error.value = err instanceof ApiError ? err.message : t('videosView.actionFailed')
   } finally {
-    acting.value = null
+    deleting.value = null
   }
 }
 
@@ -166,6 +314,7 @@ onBeforeUnmount(() => {
   </PageHeader>
 
   <div v-if="error" class="notice notice-error">{{ error }}</div>
+  <div v-if="warning" class="notice notice-warn">{{ warning }}</div>
 
   <section class="stat-grid">
     <StatCard :label="t('videosView.assets')" :value="assets.length" />
@@ -198,7 +347,7 @@ onBeforeUnmount(() => {
           <span>{{ t('videosView.opening') }} {{ formatDuration(tpl.opening_ms) }}</span>
           <span>{{ t('videosView.interaction') }} {{ formatDuration(tpl.interaction_ms) }}</span>
           <span>{{ t('videosView.outro') }} {{ formatDuration(tpl.outro_ms) }}</span>
-          <span v-if="tpl.speed_enabled || tpl.speed_uniform_enabled">{{ templateSpeedLabel(tpl) }}</span>
+          <span v-if="tpl.time_splice_enabled || tpl.speed_enabled || tpl.speed_uniform_enabled">{{ templateSpeedLabel(tpl) }}</span>
           <span>{{ tpl.fps }} fps</span>
           <span>{{ tpl.target_lufs }} LUFS · {{ tpl.true_peak_db }} dBTP</span>
         </div>
@@ -264,11 +413,19 @@ onBeforeUnmount(() => {
               v-if="asset.video_type === 'FULL_MATCH' && asset.session_id"
               class="btn btn-ghost btn-sm"
               type="button"
-              :disabled="acting === asset.id"
+              :disabled="acting === asset.id || spliceBusy"
               :title="t('videosView.rerenderHint')"
               @click="rerender(asset)"
             >
               {{ t('videosView.rerender') }}
+            </button>
+            <button
+              class="btn btn-ghost btn-sm btn-danger-ghost"
+              type="button"
+              :disabled="deleting === asset.id"
+              @click="askDelete(asset)"
+            >
+              {{ t('common.delete') }}
             </button>
             <span class="muted">{{ formatDateTime(asset.created_at) }}</span>
           </div>
@@ -347,9 +504,43 @@ onBeforeUnmount(() => {
       </table>
     </div>
   </section>
+
+  <ConfirmDialog
+    :open="deleteOpen"
+    :title="t('videosView.deleteTitle')"
+    :message="t('videosView.deleteMessage')"
+    :cancel-label="t('common.cancel')"
+    :confirm-label="deleting ? t('videosView.deleting') : t('common.delete')"
+    :busy="Boolean(deleting)"
+    @cancel="cancelDelete"
+    @confirm="confirmDelete"
+  >
+    <label class="checkbox checkbox-danger">
+      <input v-model="deleteFiles" type="checkbox" :disabled="Boolean(deleting)" />
+      <span>
+        {{ t('videosView.deleteFiles') }}
+        <small>{{ t('videosView.deleteFilesHint') }}</small>
+      </span>
+    </label>
+  </ConfirmDialog>
+  <TimeSpliceDialog
+    :open="spliceOpen"
+    :video-src="spliceVideoSrc"
+    :duration-ms="spliceDurationMs"
+    :max-segments="spliceMaxSegments"
+    :default-gap-mode="spliceDefaultGapMode"
+    :default-gap-speed="spliceDefaultGapSpeed"
+    :busy="spliceBusy"
+    :error="spliceError"
+    @confirm="confirmRerenderSplice"
+    @cancel="cancelRerenderSplice"
+  />
 </template>
 
 <style scoped>
+.btn-danger-ghost {
+  color: #ffb3b3;
+}
 .video-missing {
   display: grid;
   place-items: center;
@@ -370,8 +561,7 @@ onBeforeUnmount(() => {
   height: 100%;
   background: linear-gradient(90deg, #e8a33d, #f4c36a);
 }
-.small { font-size: 12px; }
-.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
+.small { font-size: 12px; }.mono { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 11px; }
 .link { background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
 .template-grid {
   display: grid;

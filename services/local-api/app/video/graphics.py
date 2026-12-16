@@ -7,12 +7,13 @@ third-party artwork is bundled with the application.
 from __future__ import annotations
 
 import contextlib
-import shutil
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+from app.core.tooling import resolve_tool
 
 if TYPE_CHECKING:
     from app.video.style import HudSpec, TextLine, TextStyle
@@ -307,7 +308,7 @@ def extract_frame(
     source: Path, at_ms: int, out: Path, timeout_seconds: float = 60.0
 ) -> Path | None:
     """Extract a single frame; returns ``None`` when the source cannot be read."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None or not source.is_file():
         return None
     out.parent.mkdir(parents=True, exist_ok=True)

@@ -201,6 +201,155 @@ def test_delete_session_can_remove_recording_file(client: TestClient, tmp_path) 
     assert not video.exists()
 
 
+def test_batch_delete_sessions_is_scoped_and_idempotent(client: TestClient) -> None:
+    alice = client.post("/api/v1/profiles", json={"display_name": "Alice"}).json()
+    bob = client.post("/api/v1/profiles", json={"display_name": "Bob"}).json()
+    client.post(f"/api/v1/profiles/{alice['id']}/activate")
+    container = client.app.state.container
+
+    with container.session_factory() as session:
+        first = GameSession(profile_id=alice["id"], started_at=utcnow())
+        second = GameSession(profile_id=alice["id"], started_at=utcnow())
+        kept = GameSession(profile_id=alice["id"], started_at=utcnow())
+        foreign = GameSession(profile_id=bob["id"], started_at=utcnow())
+        session.add_all([first, second, kept, foreign])
+        session.commit()
+        first_id, second_id, kept_id, foreign_id = (
+            first.id,
+            second.id,
+            kept.id,
+            foreign.id,
+        )
+
+    response = client.post(
+        "/api/v1/sessions/batch-delete",
+        json={
+            "session_ids": [
+                f" {first_id} ",
+                second_id,
+                "sess_missing",
+                foreign_id,
+                first_id,
+            ]
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["requested"] == 4
+    assert body["deleted"] == 2
+    assert body["deleted_ids"] == [first_id, second_id]
+    assert body["missing_ids"] == ["sess_missing", foreign_id]
+    assert body["files_deleted"] == 0
+    assert body["file_errors"] == []
+
+    listed = client.get("/api/v1/sessions")
+    assert listed.headers["X-Total-Count"] == "1"
+    assert [item["id"] for item in listed.json()] == [kept_id]
+    assert client.get(f"/api/v1/sessions/{first_id}").status_code == 404
+
+    retry = client.post(
+        "/api/v1/sessions/batch-delete",
+        json={"session_ids": [first_id, second_id, "sess_missing", foreign_id]},
+    )
+    assert retry.status_code == 200
+    assert retry.json()["deleted"] == 0
+    assert retry.json()["deleted_ids"] == []
+    assert retry.json()["missing_ids"] == [
+        first_id,
+        second_id,
+        "sess_missing",
+        foreign_id,
+    ]
+
+    # Another profile's session was neither reported as deleted nor touched.
+    client.post(f"/api/v1/profiles/{bob['id']}/activate")
+    assert client.get(f"/api/v1/sessions/{foreign_id}").status_code == 200
+
+
+def test_batch_delete_sessions_only_removes_files_when_requested(
+    client: TestClient, tmp_path
+) -> None:
+    container = client.app.state.container
+    profile = client.get("/api/v1/profiles").json()["active_profile_id"]
+    first_file = tmp_path / "first.mkv"
+    second_file = tmp_path / "second.mkv"
+    kept_file = tmp_path / "kept.mkv"
+    later_file = tmp_path / "later.mkv"
+    for path in (first_file, second_file, kept_file, later_file):
+        path.write_bytes(b"video")
+
+    with container.session_factory() as session:
+        first = GameSession(profile_id=profile, started_at=utcnow())
+        second = GameSession(profile_id=profile, started_at=utcnow())
+        kept = GameSession(profile_id=profile, started_at=utcnow())
+        later = GameSession(profile_id=profile, started_at=utcnow())
+        session.add_all([first, second, kept, later])
+        session.flush()
+        session.add_all(
+            [
+                Recording(
+                    profile_id=profile,
+                    session_id=first.id,
+                    output_path=str(first_file),
+                    source="OBS",
+                    status="COMPLETED",
+                ),
+                Recording(
+                    profile_id=profile,
+                    session_id=second.id,
+                    source_path=str(second_file),
+                    source="OBS",
+                    status="COMPLETED",
+                ),
+                Recording(
+                    profile_id=profile,
+                    session_id=kept.id,
+                    output_path=str(kept_file),
+                    source="OBS",
+                    status="COMPLETED",
+                ),
+                Recording(
+                    profile_id=profile,
+                    session_id=later.id,
+                    output_path=str(later_file),
+                    source="OBS",
+                    status="COMPLETED",
+                ),
+            ]
+        )
+        session.commit()
+        first_id, second_id, later_id = first.id, second.id, later.id
+
+    response = client.post(
+        "/api/v1/sessions/batch-delete",
+        json={"session_ids": [first_id, second_id], "delete_files": True},
+    )
+    assert response.status_code == 200
+    assert response.json()["deleted"] == 2
+    assert response.json()["files_deleted"] == 2
+    assert response.json()["file_errors"] == []
+    assert not first_file.exists()
+    assert not second_file.exists()
+    assert kept_file.exists()
+    assert client.get("/api/v1/sessions").headers["X-Total-Count"] == "2"
+
+    # Files stay in place by default, even though the session record is hidden.
+    default_response = client.post(
+        "/api/v1/sessions/batch-delete", json={"session_ids": [later_id]}
+    )
+    assert default_response.status_code == 200
+    assert default_response.json()["files_deleted"] == 0
+    assert later_file.exists()
+    assert client.get(f"/api/v1/sessions/{later_id}").status_code == 404
+
+
+def test_batch_delete_sessions_rejects_empty_ids(client: TestClient) -> None:
+    for session_ids in ([], [""], ["   "], ["sess_ok", " "]):
+        response = client.post("/api/v1/sessions/batch-delete", json={"session_ids": session_ids})
+        assert response.status_code == 422
+        assert response.json()["error"]["code"] == "VALIDATION_ERROR"
+
+
 def test_logs_endpoint_parses_and_filters(client: TestClient) -> None:
     settings = client.app.state.container.settings
     settings.logs_dir.mkdir(parents=True, exist_ok=True)

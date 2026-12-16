@@ -81,7 +81,11 @@ pnpm --dir apps\desktop tauri build
 | `BGS_OBS__SCENE_NAME` | 未设置 | 可选的场景校验 |
 | `BGS_OBS__CONNECT_TIMEOUT_SECONDS` | `3` | |
 | `BGS_OBS__REQUEST_TIMEOUT_SECONDS` | `8` | |
-| `BGS_OBS__STOP_TIMEOUT_SECONDS` | `20` | |
+| `BGS_OBS__STOP_TIMEOUT_SECONDS` | `20` | 等待 `StopRecord` 响应的秒数 |
+| `BGS_OBS__FINALIZE_TIMEOUT_SECONDS` | `60` | 等待 OBS 写完文件并可被 ffprobe 读取的秒数 |
+| `BGS_OBS__START_ATTEMPTS` | `3` | `StartRecord` 被拒时的最大尝试次数（每次重建连接） |
+| `BGS_OBS__START_RETRY_SECONDS` | `2` | 每次重试的退避基数（秒，按次数线性增长） |
+| `BGS_FFMPEG_PATH`、`BGS_FFPROBE_PATH` | 未设置 | 手动指定可执行文件，优先于 PATH 与常见安装位置 |
 | `BGS_AGENT__ENABLED` | `true` | 随 API 启动采集循环 |
 | `BGS_AGENT__PROCESS_NAMES` | `["Hearthstone.exe","Hearthstone"]` | JSON 列表 |
 | `BGS_AGENT__LOG_DIR` | 未设置 | 手动指定日志文件夹 |

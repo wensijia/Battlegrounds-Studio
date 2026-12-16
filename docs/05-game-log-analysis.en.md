@@ -165,10 +165,11 @@ converted to UTC. If the resulting time is more than two hours in the future
   pending recording. In log mode OBS starts on the first non-snapshot
   `MINION_PURCHASED`; if that never arrives the session closes with a
   never-started recording.
-- `GAME_ENDED` keeps recording until `LoadingScreen.log` reports the
-  `GAMEPLAY → BACON` scene unload, then stops one second after the player leaves
-  the board. If that log is unavailable, `capture_post_game_max_wait_seconds`
-  (default 60 s) is the cap.
+- `GAME_ENDED` marks the start of the result animation; the short delay that
+  follows preserves its closing frames. Recording neither waits for a
+  `LoadingScreen.log` scene unload nor for the player to click past the result.
+  The recorder stops after `capture_post_game_delay_seconds` (default 3 s,
+  configurable 0.5–30 s).
 - Process exit ends a log session after a 30 second grace period if no
   `GAME_ENDED` arrived; `stop_reason` records the cause.
 - If no `Power.log` source is available and `capture_fallback_record` is true, a

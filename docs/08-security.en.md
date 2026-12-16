@@ -47,7 +47,16 @@ decrypt it.
 - File serving resolves the requested path and requires it to stay inside the
   configured data root (`Path.resolve()` + `is_relative_to`).
 - Profile directory names must match `^[A-Za-z0-9_-]{1,64}$`.
-- The API never deletes user files. Profile deletion is a soft delete.
+- Deleting a session or a rendered asset only removes database rows by default
+  (soft delete). Only an explicit `delete_files=true` removes files this app
+  generated under `data/videos` and `data/covers`; files on other paths are
+  always kept and reported one by one in `file_errors`.
+- `GET /system/browse` is the read-only directory listing used by the local file
+  picker: it returns names, paths and sizes only, never file contents, writes
+  nothing, and the API binds to 127.0.0.1.
+- `GET /system/drives` only enumerates local drive letters with volume label and
+  drive kind (`name`, `path`, `label`, `kind`); it reads no file contents and
+  writes nothing.
 - Recording paths are stored as text for display only; the file endpoint
   re-validates containment every time.
 

@@ -147,6 +147,7 @@ class InteractionSpec(BaseModel):
 
 
 class OutroSpec(BaseModel):
+    enabled: bool = True
     mode: Literal["none", "generated", "image", "video"] = "generated"
     asset_path: str | None = None
     duration_ms: int = Field(default=5500, ge=500, le=60000)
@@ -155,11 +156,50 @@ class OutroSpec(BaseModel):
     dim: float = Field(default=0.0, ge=0.0, le=0.95)
     lines: list[TextLine] = Field(default_factory=list, max_length=4)
 
+    @property
+    def active(self) -> bool:
+        return self.enabled and self.mode != "none"
+
     @model_validator(mode="after")
     def _asset_required(self) -> OutroSpec:
-        if self.mode in {"image", "video"} and not self.asset_path:
+        if self.active and self.mode in {"image", "video"} and not self.asset_path:
             raise ValueError(f"outro mode {self.mode} requires asset_path")
         return self
+
+
+class CoverSpec(BaseModel):
+    """Cover image settings; disabled covers are not rendered for the task."""
+
+    enabled: bool = True
+    title_override: str = Field(default="", max_length=160)
+    subtitle_override: str = Field(default="", max_length=240)
+    show_brand: bool = True
+    brand_badge: str = Field(default="B", min_length=1, max_length=2)
+    brand_text: str = Field(default="BATTLEGROUNDS STUDIO", max_length=80)
+    show_hero: bool = True
+    show_rank: bool = True
+    show_duration: bool = True
+    show_date: bool = True
+    show_evidence: bool = True
+    evidence_text: str = Field(default="由 Power.log 与本地录像生成 · 事件证据分级", max_length=160)
+    background_top: str = "#0C0E12"
+    background_bottom: str = "#261F16"
+    accent_color: str = "#F0B44A"
+    title_color: str = "#FFFFFF"
+    text_color: str = "#D6D0C4"
+    footer_color: str = "#949088"
+
+    @field_validator(
+        "background_top",
+        "background_bottom",
+        "accent_color",
+        "title_color",
+        "text_color",
+        "footer_color",
+    )
+    @classmethod
+    def _color(cls, value: str) -> str:
+        return validate_color(value)
 
 
 class DuckingSpec(BaseModel):
@@ -321,6 +361,58 @@ class SpeedSpec(BaseModel):
         return self
 
 
+class TimeSpliceSpec(BaseModel):
+    """Template switch and defaults for hand-marked time-range splicing."""
+
+    enabled: bool = False
+    max_segments: int = Field(default=8, ge=1, le=16)
+    default_gap_mode: Literal["FAST_FORWARD", "REMOVE"] = "FAST_FORWARD"
+    default_gap_speed: float = Field(default=2.0, ge=1.1, le=8.0)
+
+
+class TimeSpliceRange(BaseModel):
+    """A source-video interval the user wants to keep at normal speed."""
+
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> TimeSpliceRange:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("time range end must be after start")
+        return self
+
+
+class TimeSpliceGap(BaseModel):
+    """A render-time action for one unmarked gap between kept ranges."""
+
+    start_ms: int = Field(ge=0)
+    end_ms: int = Field(gt=0)
+    mode: Literal["FAST_FORWARD", "REMOVE"]
+    speed: float | None = Field(default=None, ge=1.1, le=8.0)
+
+    @model_validator(mode="after")
+    def _ordered(self) -> TimeSpliceGap:
+        if self.end_ms <= self.start_ms:
+            raise ValueError("gap end must be after start")
+        return self
+
+
+class TimeSpliceSelection(BaseModel):
+    """Render-time ranges plus an optional action for every unmarked gap.
+
+    ``gaps`` is the current request format and must describe every derived
+    unmarked interval in source order. The top-level ``gap_mode`` / ``gap_speed``
+    fields remain as a fallback for older requests and for gaps without an
+    explicit speed.
+    """
+
+    ranges: list[TimeSpliceRange] = Field(min_length=1, max_length=16)
+    gap_mode: Literal["FAST_FORWARD", "REMOVE"] | None = None
+    gap_speed: float | None = Field(default=None, ge=1.1, le=8.0)
+    gaps: list[TimeSpliceGap] | None = Field(default=None, max_length=17)
+
+
 class ReplayTemplate(BaseModel):
     id: str
     name: str = Field(min_length=1, max_length=120)
@@ -332,9 +424,11 @@ class ReplayTemplate(BaseModel):
     hud: HudSpec = Field(default_factory=HudSpec)
     interaction: InteractionSpec
     outro: OutroSpec
+    cover: CoverSpec = Field(default_factory=CoverSpec)
     audio: AudioMixSpec
     output: OutputSpec = Field(default_factory=OutputSpec)
     speed: SpeedSpec = Field(default_factory=SpeedSpec)
+    time_splice: TimeSpliceSpec = Field(default_factory=TimeSpliceSpec)
 
     @field_validator("id")
     @classmethod
@@ -342,6 +436,12 @@ class ReplayTemplate(BaseModel):
         if not _ID.match(value):
             raise ValueError("template id must be lowercase letters, digits or underscore")
         return value
+
+    @model_validator(mode="after")
+    def _mutually_exclusive_policies(self) -> ReplayTemplate:
+        if self.time_splice.enabled and self.speed.active:
+            raise ValueError("time-range splicing and speed policy are mutually exclusive")
+        return self
 
     def summary(self) -> dict[str, object]:
         return {
@@ -351,7 +451,7 @@ class ReplayTemplate(BaseModel):
             "description": self.description,
             "opening_ms": self.opening.duration_ms if self.opening.enabled else 0,
             "interaction_ms": self.interaction.duration_ms if self.interaction.enabled else 0,
-            "outro_ms": self.outro.duration_ms if self.outro.mode != "none" else 0,
+            "outro_ms": self.outro.duration_ms if self.outro.active else 0,
             "target_lufs": self.audio.target_lufs,
             "true_peak_db": self.audio.true_peak_db,
             "fps": self.output.fps,
@@ -361,6 +461,10 @@ class ReplayTemplate(BaseModel):
             "speed_uniform_speed": self.speed.uniform.speed,
             "speed_strategy": self.speed.strategy,
             "target_duration_ms": self.speed.target_duration_ms,
+            "time_splice_enabled": self.time_splice.enabled,
+            "time_splice_max_segments": self.time_splice.max_segments,
+            "time_splice_default_gap_mode": self.time_splice.default_gap_mode,
+            "time_splice_default_gap_speed": self.time_splice.default_gap_speed,
         }
 
 

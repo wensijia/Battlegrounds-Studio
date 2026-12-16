@@ -18,6 +18,7 @@ from app.container import build_container
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.core.logging import configure_logging, get_logger
+from app.core.tooling import tooling_report
 
 logger = get_logger(__name__)
 
@@ -74,6 +75,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             port=app_settings.port,
             data_root=str(app_settings.data_root),
         )
+        tools = tooling_report()
+        missing = sorted(name for name, path in tools.items() if path is None)
+        if missing:
+            logger.warning("tooling_missing", missing=missing, **tools)
+        else:
+            logger.info("tooling_ready", **tools)
         started = False
         await container.videos.start()
         try:

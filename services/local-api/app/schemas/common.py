@@ -4,7 +4,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class MessageResponse(BaseModel):
@@ -110,6 +110,35 @@ class RecordingOut(BaseModel):
 
 class DeleteSessionResult(BaseModel):
     message: str
+    files_deleted: int = 0
+    file_errors: list[str] = Field(default_factory=list)
+
+
+class BatchDeleteSessionsRequest(BaseModel):
+    session_ids: list[str] = Field(min_length=1, max_length=200)
+    delete_files: bool = False
+
+    @field_validator("session_ids")
+    @classmethod
+    def _normalize_session_ids(cls, value: list[str]) -> list[str]:
+        normalized: list[str] = []
+        seen: set[str] = set()
+        for raw in value:
+            session_id = raw.strip()
+            if not session_id:
+                raise ValueError("session_ids must not contain empty values")
+            if session_id not in seen:
+                seen.add(session_id)
+                normalized.append(session_id)
+        return normalized
+
+
+class BatchDeleteSessionsResult(BaseModel):
+    message: str
+    requested: int
+    deleted: int
+    deleted_ids: list[str]
+    missing_ids: list[str]
     files_deleted: int = 0
     file_errors: list[str] = Field(default_factory=list)
 

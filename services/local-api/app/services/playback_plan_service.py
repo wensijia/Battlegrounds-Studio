@@ -75,7 +75,7 @@ class PlaybackPlanService:
         interaction = (
             template.interaction.duration_ms if template.interaction.enabled else 0
         )
-        outro = template.outro.duration_ms if template.outro.mode != "none" else 0
+        outro = template.outro.duration_ms if template.outro.active else 0
         return interaction + outro
 
     def compute(

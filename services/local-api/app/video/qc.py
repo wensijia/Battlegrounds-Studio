@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+
+from app.core.tooling import resolve_tool
 
 
 class QualityCheckError(RuntimeError):
@@ -18,7 +19,7 @@ _PEAK_RE = re.compile(r"Peak:\s*(-?\d+(?:\.\d+)?)\s*dBFS")
 
 
 def probe_media(path: Path, timeout_seconds: float = 60.0) -> dict[str, Any]:
-    ffprobe = shutil.which("ffprobe")
+    ffprobe = resolve_tool("ffprobe")
     if ffprobe is None:
         raise QualityCheckError("FFPROBE_NOT_FOUND")
     if not path.is_file():
@@ -80,7 +81,7 @@ def probe_media(path: Path, timeout_seconds: float = 60.0) -> dict[str, Any]:
 
 def measure_loudness(path: Path, timeout_seconds: float = 180.0) -> dict[str, float] | None:
     """Measure integrated loudness, LRA and true peak with FFmpeg's EBU R128."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None or not path.is_file():
         return None
     command = [

@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import json
 import re
-import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -23,6 +22,7 @@ from pydantic import BaseModel, Field
 from app.analysis.speed_plan import PlaybackPlan
 from app.core.errors import ValidationError
 from app.core.logging import get_logger
+from app.core.tooling import resolve_tool
 from app.video import graphics
 from app.video.encoder import EncoderSelector
 from app.video.ffmpeg import (
@@ -328,7 +328,7 @@ def build_replay_plan(
         )
         cursor += template.opening.duration_ms
 
-    if template.speed.active and playback_plan is not None and playback_plan.segments:
+    if playback_plan is not None and playback_plan.segments:
         cursor = template.opening.duration_ms if template.opening.enabled else 0
         for item in playback_plan.segments:
             duration = max(
@@ -356,6 +356,8 @@ def build_replay_plan(
     else:
         if template.speed.active:
             warnings.append("缺少变速规划，主体按 1.0x 原速渲染。")
+        if template.time_splice.enabled:
+            warnings.append("缺少时间段拼接规划，主体按完整原速渲染。")
         body_ms = max(1, source.duration_ms)
         segments.append(
             ReplaySegment(
@@ -381,7 +383,7 @@ def build_replay_plan(
         )
         cursor += template.interaction.duration_ms
 
-    if template.outro.mode != "none":
+    if template.outro.active:
         if template.outro.mode in {"image", "video"}:
             suffixes = IMAGE_SUFFIXES if template.outro.mode == "image" else VIDEO_SUFFIXES
             try:
@@ -569,25 +571,26 @@ def prepare_replay_assets(
             out=work_dir / "hud.png",
         )
 
-    if template.outro.mode == "image" and template.outro.asset_path:
-        assets.outro_still = resolve_media_path(template.outro.asset_path, IMAGE_SUFFIXES)
-    elif template.outro.mode == "video" and template.outro.asset_path:
-        assets.outro_video = resolve_media_path(template.outro.asset_path, VIDEO_SUFFIXES)
-    elif template.outro.mode == "generated":
-        background = graphics.render_gradient(
-            plan.width, plan.height, work_dir / "outro-bg.png"
-        )
-        text = graphics.render_text_overlay(
-            _filled_lines(template.outro.lines, plan.placeholders)
-            if template.outro.lines
-            else [],
-            plan.width,
-            plan.height,
-            out=work_dir / "outro-text.png",
-        )
-        assets.outro_still = graphics.combine_layers(
-            background, text, work_dir / "outro.png"
-        )
+    if template.outro.active:
+        if template.outro.mode == "image" and template.outro.asset_path:
+            assets.outro_still = resolve_media_path(template.outro.asset_path, IMAGE_SUFFIXES)
+        elif template.outro.mode == "video" and template.outro.asset_path:
+            assets.outro_video = resolve_media_path(template.outro.asset_path, VIDEO_SUFFIXES)
+        elif template.outro.mode == "generated":
+            background = graphics.render_gradient(
+                plan.width, plan.height, work_dir / "outro-bg.png"
+            )
+            text = graphics.render_text_overlay(
+                _filled_lines(template.outro.lines, plan.placeholders)
+                if template.outro.lines
+                else [],
+                plan.width,
+                plan.height,
+                out=work_dir / "outro-text.png",
+            )
+            assets.outro_still = graphics.combine_layers(
+                background, text, work_dir / "outro.png"
+            )
     return assets
 
 
@@ -692,6 +695,11 @@ def _build_audio_chain(
             body_items = plan.body_segments
             segmented = len(body_items) > 1 or any(
                 abs(item.speed - 1.0) > 1e-6 for item in body_items
+            ) or any(
+                (item.source_start_ms or 0) != 0
+                or (item.source_end_ms or plan.source.duration_ms)
+                != plan.source.duration_ms
+                for item in body_items
             )
             if segmented:
                 labels: list[str] = []
@@ -705,11 +713,7 @@ def _build_audio_chain(
                         f"aresample={sample_rate}",
                         "aformat=sample_fmts=fltp:channel_layouts=stereo",
                     ]
-                    gain = (
-                        template.speed.audio.gain_for(item.speed)
-                        if template.speed.active
-                        else 1.0
-                    )
+                    gain = template.speed.audio.gain_for(item.speed)
                     if abs(gain - 1.0) > 1e-6:
                         chain.append(f"volume={gain:.4f}")
                     label = f"gseg{index}"
@@ -860,7 +864,7 @@ def build_measure_args(
     work_dir: Path | None = None,
 ) -> list[str]:
     """Audio-only pass used for two-pass loudness normalisation."""
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None:
         raise RenderError("FFmpeg is not installed", code="FFMPEG_NOT_FOUND")
     total_seconds = plan.total_duration_ms() / 1000
@@ -912,7 +916,7 @@ def build_replay_args(
     loudnorm_filter: str | None = None,
     normalize_audio: bool = True,
 ) -> list[str]:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None:
         raise RenderError("FFmpeg is not installed", code="FFMPEG_NOT_FOUND")
 

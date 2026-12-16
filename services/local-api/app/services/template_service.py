@@ -189,7 +189,11 @@ class TemplateService:
                 raise ValidationError(
                     f"音轨 {track.id}: {exc}", code="AUDIO_TRACK_MISSING"
                 ) from exc
-        if template.outro.mode in {"image", "video"} and template.outro.asset_path:
+        if (
+            template.outro.active
+            and template.outro.mode in {"image", "video"}
+            and template.outro.asset_path
+        ):
             suffixes = IMAGE_SUFFIXES if template.outro.mode == "image" else VIDEO_SUFFIXES
             try:
                 resolve_media_path(template.outro.asset_path, suffixes)

@@ -59,9 +59,12 @@ is written to SQLite before a WebSocket notification is published.
    a new file starts at EOF so old games are not replayed.
 5. `PowerLogParser.feed()` emits `ParsedEvent` values with a confidence score.
 6. `GAME_STARTED` creates a `game_session` (source `LOG`) and starts the
-   recorder. `GAME_ENDED` keeps recording until `LoadingScreen.log` reports the
-   `GAMEPLAY → BACON` scene unload, then stops one second later. If that log is
-   unavailable, `capture_post_game_max_wait_seconds` (default 60 s) is the cap.
+   recorder. `GAME_ENDED` marks the start of the result animation; recording no
+   longer waits for a `LoadingScreen.log` scene unload or for the player to click
+   past the result. The recorder stops automatically after
+   `capture_post_game_delay_seconds` (default 3 s, configurable 0.5–30 s) so the
+   result animation is included. Process exit and log rotation still stop on
+   their own paths.
 7. On stop, ffprobe metadata is stored on the `recording` row; the session is
    marked `COMPLETED` and the event bus publishes `session.ended`.
 8. Each event is inserted into `game_event` and the tailer offset is persisted in

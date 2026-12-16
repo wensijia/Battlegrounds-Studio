@@ -43,10 +43,12 @@ from app.video.style import (
     FULL_REPLAY_TEMPLATE_ID,
     LEGACY_FULL_TEMPLATE_ID,
     ReplayTemplate,
+    TimeSpliceSelection,
     resolve_media_path,
 )
 from app.video.subtitles import write_ass
 from app.video.templates import build_timeline, cover_meta
+from app.video.time_splice import build_time_splice_plan
 from app.video.timeline import ClipSpec, SourceSpec, TimelineDocument
 
 logger = get_logger(__name__)
@@ -208,6 +210,60 @@ class VideoService:
             return asset
 
     # --------------------------------------------------------------- actions
+    def delete_asset(
+        self, profile_id: str, asset_id: str, delete_files: bool = False
+    ) -> tuple[int, list[str]]:
+        """Delete a rendered asset, optionally removing its generated files.
+
+        Only files inside the managed output folders (``videos`` and ``covers``)
+        are ever removed; anything else is reported instead of being touched.
+        """
+
+        deleted = 0
+        errors: list[str] = []
+        with self._session_factory() as db:
+            asset = db.get(VideoAsset, asset_id)
+            if asset is None or asset.profile_id != profile_id:
+                raise NotFoundError(
+                    "Video asset not found", details={"asset_id": asset_id}
+                )
+            if delete_files:
+                for raw in {asset.file_path, asset.cover_path}:
+                    if not raw:
+                        continue
+                    path = Path(raw)
+                    if not path.is_file():
+                        continue
+                    if not self._is_generated_asset_path(path):
+                        errors.append(
+                            f"{path.name}: outside the generated output folders"
+                        )
+                        continue
+                    try:
+                        path.unlink()
+                        deleted += 1
+                    except OSError as exc:
+                        errors.append(f"{path.name}: {exc.strerror or exc}")
+            db.delete(asset)
+            db.commit()
+        if deleted:
+            logger.info("video_asset_files_deleted", asset_id=asset_id, count=deleted)
+        logger.info("video_asset_deleted", asset_id=asset_id, delete_files=delete_files)
+        return deleted, errors
+
+    def _is_generated_asset_path(self, path: Path) -> bool:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            return False
+        for root in (self._settings.videos_dir, self._settings.covers_dir):
+            try:
+                if resolved.is_relative_to(root.resolve()):
+                    return True
+            except OSError:
+                continue
+        return False
+
     def create_task(
         self,
         *,
@@ -219,9 +275,16 @@ class VideoService:
         highlight_id: str | None = None,
         bgm_paths: list[str] | None = None,
         force: bool = False,
+        time_splice: TimeSpliceSelection | None = None,
     ) -> VideoTask:
         resolved_bgm_paths = _validate_bgm_paths(list(bgm_paths or []), task_type)
+        if time_splice is not None and task_type != VideoTaskType.FULL_MATCH:
+            raise ValidationError(
+                "时间段拼接仅支持完整对局视频",
+                code="TIME_SPLICE_NOT_SUPPORTED",
+            )
         playback_plan: PlaybackPlan | None = None
+        time_splice_plan: PlaybackPlan | None = None
         if task_type == VideoTaskType.FULL_MATCH:
             if orientation != RenderOrientation.LANDSCAPE:
                 raise ValidationError(
@@ -234,34 +297,22 @@ class VideoService:
                 playback_plan = self._ensure_playback_plan(
                     profile_id, session_id, template_id
                 )
+            if resolved.template.time_splice.enabled and time_splice is None:
+                raise ValidationError(
+                    "当前模板已启用时间段拼接，请先在对局素材中标记时间段",
+                    code="TIME_SPLICE_REQUIRED",
+                )
+            if not resolved.template.time_splice.enabled and time_splice is not None:
+                raise ValidationError(
+                    "当前模板未启用时间段内容拼接",
+                    code="TIME_SPLICE_DISABLED",
+                )
         else:
             template_id = "phase4-highlight-v1"
             template_version = "phase4-v1"
-        plan_hash = None
-        if playback_plan is not None:
-            payload = playback_plan.model_dump(mode="json")
-            payload.pop("generated_at", None)
-            plan_hash = plan_config_hash(payload)
-        template_hash = (
-            plan_config_hash(resolved.template.model_dump(mode="json"))
-            if task_type == VideoTaskType.FULL_MATCH
-            else None
-        )
         bgm_hash = (
             plan_config_hash(resolved_bgm_paths) if resolved_bgm_paths else None
         )
-        key = _idempotency_key(
-            session_id,
-            task_type,
-            orientation,
-            highlight_id,
-            template_id,
-            plan_hash,
-            bgm_hash,
-            template_hash,
-        )
-        if force:
-            key = f"{key}:{uuid4().hex[:8]}"
         with self._session_factory() as db:
             session = db.get(GameSession, session_id)
             if (
@@ -280,6 +331,43 @@ class VideoService:
                 raise ValidationError(
                     "Recording file is missing", code="RECORDING_FILE_MISSING"
                 )
+            if (
+                task_type == VideoTaskType.FULL_MATCH
+                and resolved.template.time_splice.enabled
+                and time_splice is not None
+            ):
+                source_duration_ms = int(recording.duration_ms or 0)
+                if source_duration_ms <= 0:
+                    source_duration_ms = self._probe_source(Path(source_path)).duration_ms
+                time_splice_plan = build_time_splice_plan(
+                    session_id=session_id,
+                    template=resolved.template,
+                    selection=time_splice,
+                    source_duration_ms=source_duration_ms,
+                )
+            active_plan = time_splice_plan or playback_plan
+            plan_hash = None
+            if active_plan is not None:
+                plan_payload = active_plan.model_dump(mode="json")
+                plan_payload.pop("generated_at", None)
+                plan_hash = plan_config_hash(plan_payload)
+            template_hash = (
+                plan_config_hash(resolved.template.model_dump(mode="json"))
+                if task_type == VideoTaskType.FULL_MATCH
+                else None
+            )
+            key = _idempotency_key(
+                session_id,
+                task_type,
+                orientation,
+                highlight_id,
+                template_id,
+                plan_hash,
+                bgm_hash,
+                template_hash,
+            )
+            if force:
+                key = f"{key}:{uuid4().hex[:8]}"
             highlight = None
             if task_type == VideoTaskType.SHORT:
                 if highlight_id:
@@ -325,16 +413,26 @@ class VideoService:
                     "bgm_paths": resolved_bgm_paths,
                     **(
                         {
-                            "playback_plan": {
-                                "hash": plan_hash,
-                                "strategy": playback_plan.strategy,
-                                "target_duration_ms": playback_plan.target_duration_ms,
-                                "estimated_output_ms": playback_plan.output_duration_ms,
-                                "reachable": playback_plan.reachable,
-                                "segments": len(playback_plan.segments),
+                            "time_splice": {
+                                "selection": time_splice.model_dump(mode="json"),
+                                "plan": time_splice_plan.model_dump(mode="json"),
                             }
                         }
-                        if playback_plan is not None
+                        if time_splice_plan is not None and time_splice is not None
+                        else {}
+                    ),
+                    **(
+                        {
+                            "playback_plan": {
+                                "hash": plan_hash,
+                                "strategy": active_plan.strategy,
+                                "target_duration_ms": active_plan.target_duration_ms,
+                                "estimated_output_ms": active_plan.output_duration_ms,
+                                "reachable": active_plan.reachable,
+                                "segments": len(active_plan.segments),
+                            }
+                        }
+                        if active_plan is not None
                         else {}
                     ),
                 },
@@ -507,6 +605,12 @@ class VideoService:
             db.commit()
 
         try:
+            time_splice_plan: PlaybackPlan | None = None
+            splice_params = (task.params_json or {}).get("time_splice")
+            if isinstance(splice_params, dict) and isinstance(
+                splice_params.get("plan"), dict
+            ):
+                time_splice_plan = PlaybackPlan.model_validate(splice_params["plan"])
             if (
                 task_type == VideoTaskType.FULL_MATCH
                 and task.template_id != LEGACY_FULL_TEMPLATE_ID
@@ -519,6 +623,7 @@ class VideoService:
                     profile_id=task.profile_id,
                     template_id=task.template_id,
                     bgm_paths=list(task.params_json.get("bgm_paths") or []),
+                    time_splice_plan=time_splice_plan,
                 )
             else:
                 self._render_legacy_task(
@@ -642,15 +747,23 @@ class VideoService:
         profile_id: str,
         template_id: str,
         bgm_paths: list[str] | None = None,
+        time_splice_plan: PlaybackPlan | None = None,
     ) -> None:
         template: ReplayTemplate = _with_bgm_paths(
             self._templates.get(profile_id, template_id).template,
             list(bgm_paths or []),
         )
         playback_plan: PlaybackPlan | None = None
-        if template.speed.active:
+        if time_splice_plan is not None:
+            playback_plan = time_splice_plan
+        elif template.speed.active:
             playback_plan = self._ensure_playback_plan(
                 profile_id, session.id, template.id
+            )
+        elif template.time_splice.enabled:
+            raise ValidationError(
+                "时间段拼接任务缺少已保存的时间段规划",
+                code="TIME_SPLICE_PLAN_MISSING",
             )
         with self._session_factory() as db:
             profile = db.get(UserProfile, profile_id)
@@ -712,12 +825,7 @@ class VideoService:
         )
         final_path.parent.mkdir(parents=True, exist_ok=True)
         os.replace(temp_video, final_path)
-        cover_path = (
-            self._layout.covers_dir
-            / profile_id
-            / session.id
-            / f"full-replay-{task_id[:8]}.png"
-        )
+        cover_path: Path | None = None
         cover_document = TimelineDocument(
             session_id=session.id,
             profile_id=profile_id,
@@ -736,11 +844,19 @@ class VideoService:
             subtitle=plan.subtitle,
             created_at=plan.created_at,
         )
-        render_cover(
-            cover_document,
-            cover_path,
-            cover_meta(session, plan.total_duration_ms()),
-        )
+        if template.cover.enabled:
+            cover_path = (
+                self._layout.covers_dir
+                / profile_id
+                / session.id
+                / f"full-replay-{task_id[:8]}.png"
+            )
+            render_cover(
+                cover_document,
+                cover_path,
+                cover_meta(session, plan.total_duration_ms()),
+                spec=template.cover,
+            )
         self._complete_task(
             task_id,
             title=plan.title,
@@ -865,7 +981,7 @@ class VideoService:
         template_id: str | None,
         duration_ms: int,
         final_path: Path,
-        cover_path: Path,
+        cover_path: Path | None,
         report: dict[str, Any],
     ) -> None:
         with self._session_factory() as db:
@@ -887,7 +1003,7 @@ class VideoService:
                 tags_json=["Battlegrounds", template_value],
                 orientation=task.orientation,
                 template_id=template_id,
-                cover_path=str(cover_path),
+                cover_path=str(cover_path) if cover_path is not None else None,
                 quality_status=str(report.get("status")),
                 quality_report_json=report,
             )

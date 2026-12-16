@@ -7,7 +7,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.enums import RenderOrientation, VideoTaskType
-from app.video.style import FULL_REPLAY_TEMPLATE_ID, ReplayTemplate
+from app.video.style import FULL_REPLAY_TEMPLATE_ID, ReplayTemplate, TimeSpliceSelection
 
 
 class VideoTaskCreate(BaseModel):
@@ -18,6 +18,7 @@ class VideoTaskCreate(BaseModel):
     highlight_id: str | None = None
     bgm_paths: list[str] = Field(default_factory=list, max_length=2)
     force: bool = False
+    time_splice: TimeSpliceSelection | None = None
 
 
 class VideoTaskOut(BaseModel):
@@ -105,6 +106,10 @@ class VideoTemplateSummary(BaseModel):
     speed_uniform_speed: float = 2.0
     speed_strategy: str = "CONTENT_FIRST"
     target_duration_ms: int | None = None
+    time_splice_enabled: bool = False
+    time_splice_max_segments: int = 8
+    time_splice_default_gap_mode: str = "FAST_FORWARD"
+    time_splice_default_gap_speed: float = 2.0
 
 
 class VideoTemplateDetail(BaseModel):
@@ -115,6 +120,12 @@ class VideoTemplateDetail(BaseModel):
 class VideoTemplateDeleteResult(BaseModel):
     message: str
     reverted_to_builtin: bool
+
+
+class VideoAssetDeleteResult(BaseModel):
+    message: str
+    files_deleted: int = 0
+    file_errors: list[str] = Field(default_factory=list)
 
 
 class PlaybackSegmentEdit(BaseModel):

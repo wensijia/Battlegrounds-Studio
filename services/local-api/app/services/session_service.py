@@ -190,32 +190,72 @@ class SessionService:
     def delete_session(
         self, profile_id: str, session_id: str, delete_files: bool = False
     ) -> tuple[int, list[str]]:
-        """Soft-delete a session so a bad capture disappears from the UI.
+        """Soft-delete one session, raising when it is not visible to the profile."""
+        deleted_ids, _, files_deleted, errors = self.delete_sessions(
+            profile_id, [session_id], delete_files=delete_files
+        )
+        if not deleted_ids:
+            raise NotFoundError(
+                "Game session not found", details={"session_id": session_id}
+            )
+        return files_deleted, errors
 
-        Raw recordings are preserved unless the caller explicitly opts in. The
-        only file ever removed is the recording's finalized output path.
+    def delete_sessions(
+        self, profile_id: str, session_ids: list[str], delete_files: bool = False
+    ) -> tuple[list[str], list[str], int, list[str]]:
+        """Soft-delete visible sessions owned by a profile.
+
+        Unknown, already-deleted and other-profile IDs are returned as missing, so
+        retrying the same request is safe. Raw recordings are preserved unless the
+        caller explicitly opts in; only each recording's finalized output path (or
+        its source path when no output exists) is removed.
         """
-        deleted = 0
-        errors: list[str] = []
+        deleted_ids: list[str] = []
+        missing_ids: list[str] = []
+        targets: list[Path] = []
         with self._session_factory() as session:
-            row = session.get(GameSession, session_id)
-            if row is None or row.profile_id != profile_id or row.deleted_at is not None:
-                raise NotFoundError(
-                    "Game session not found", details={"session_id": session_id}
+            rows = session.scalars(
+                select(GameSession).where(
+                    GameSession.id.in_(session_ids),
+                    GameSession.profile_id == profile_id,
+                    GameSession.deleted_at.is_(None),
                 )
-            recording = session.scalars(
-                select(Recording).where(Recording.session_id == session_id)
-            ).first()
-            if delete_files and recording is not None:
-                target = recording.output_path or recording.source_path
-                if target:
-                    path = Path(target)
-                    if path.is_file():
-                        try:
-                            path.unlink()
-                            deleted = 1
-                        except OSError as exc:
-                            errors.append(f"{path.name}: {exc.strerror or exc}")
-            row.deleted_at = utcnow()
+            ).all()
+            by_id = {row.id: row for row in rows}
+            now = utcnow()
+            for session_id in session_ids:
+                row = by_id.get(session_id)
+                if row is None:
+                    missing_ids.append(session_id)
+                    continue
+                row.deleted_at = now
+                deleted_ids.append(session_id)
+
+            if delete_files and deleted_ids:
+                recordings = session.scalars(
+                    select(Recording).where(Recording.session_id.in_(deleted_ids))
+                ).all()
+                for recording in recordings:
+                    target = recording.output_path or recording.source_path
+                    if target:
+                        targets.append(Path(target))
             session.commit()
-        return deleted, errors
+
+        files_deleted = 0
+        errors: list[str] = []
+        seen: set[str] = set()
+        for path in targets:
+            key = str(path)
+            if key in seen:
+                continue
+            seen.add(key)
+            if not path.is_file():
+                continue
+            try:
+                path.unlink()
+                files_deleted += 1
+            except FileNotFoundError:
+                continue
+            except OSError as exc:
+                errors.append(f"{path.name}: {exc.strerror or exc}")
+        return deleted_ids, missing_ids, files_deleted, errors

@@ -160,7 +160,7 @@ def test_store_event_persists_evidence_and_raw_reference(
         assert row.raw_line == "raw reward line"
 
 
-def test_game_end_falls_back_to_max_wait(client: TestClient) -> None:
+def test_game_end_schedules_short_recording_tail(client: TestClient) -> None:
     agent = client.app.state.container.agent
     container = client.app.state.container
     profile = container.profiles.active_profile()
@@ -180,28 +180,35 @@ def test_game_end_falls_back_to_max_wait(client: TestClient) -> None:
         )
     )
     assert agent._stop_due_monotonic is not None
-    assert agent._stop_due_monotonic - before >= 58.0
+    delay = agent._stop_due_monotonic - before
+    assert 2.9 <= delay <= 4.0
 
 
-def test_gameplay_scene_exit_stops_one_second_later(client: TestClient, tmp_path: Path) -> None:
+def test_game_end_delay_is_configurable_and_does_not_need_scene_exit(
+    client: TestClient,
+) -> None:
     agent = client.app.state.container.agent
-    path = tmp_path / "LoadingScreen.log"
-    _write(
-        path,
-        [
-            "D 12:00:00 - LoadingScreen.OnScenePreUnload() - prevMode=GAMEPLAY "
-            "nextMode=BACON m_phase=INVALID"
-        ],
-    )
-    agent._active_session_id = "sess_test"
-    agent._stop_reason = "GAME_ENDED"
-    agent._stop_due_monotonic = time.monotonic() + 60
-    agent._scene_path = path
-    agent._scene_tailer = PowerLogTailer(path, offset=0, max_bytes_per_poll=1_000_000)
+    container = client.app.state.container
+    container.config.update({"capture_post_game_delay_seconds": 7.5})
+    profile = container.profiles.active_profile()
+    assert profile is not None
+    with container.session_factory() as db:
+        game = GameSession(profile_id=profile.id, started_at=datetime.now(UTC))
+        db.add(game)
+        db.commit()
+        game_id = game.id
+    agent._active_session_id = game_id
+    agent._stop_due_monotonic = None
     before = time.monotonic()
-    agent._poll_scene_log()
+    asyncio.run(
+        agent._handle_events(
+            [ParsedEvent(GameEventType.GAME_ENDED, {"result": "WON"}, 0.9, "")],
+            False,
+        )
+    )
     assert agent._stop_due_monotonic is not None
-    assert agent._stop_due_monotonic - before <= 1.2
+    assert 7.4 <= agent._stop_due_monotonic - before <= 8.5
+    assert not hasattr(agent, "_scene_tailer")
 
 
 def test_log_session_waits_for_first_recruit(client: TestClient) -> None:

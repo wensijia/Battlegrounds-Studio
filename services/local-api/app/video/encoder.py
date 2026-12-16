@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import shutil
 import subprocess
 
+from app.core.tooling import resolve_tool
 from app.video.style import OutputSpec
 
 
@@ -13,7 +13,7 @@ class EncoderSelector:
         self._availability: dict[str, bool] = {}
 
     def _ffmpeg(self) -> str:
-        ffmpeg = shutil.which("ffmpeg")
+        ffmpeg = resolve_tool("ffmpeg")
         if ffmpeg is None:
             raise RuntimeError("FFMPEG_NOT_FOUND")
         return ffmpeg

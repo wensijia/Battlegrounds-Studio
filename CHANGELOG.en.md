@@ -5,6 +5,135 @@
 All notable changes to this project are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.20.0] - 2026-12-16
+
+### Added
+
+- Full-match templates now have an optional "time-range splicing" switch with a configurable maximum kept-range count (1–16, default 8), default gap action (fast-forward or remove) and fast-forward speed (default 2.0x, range 1.1–8.0); it is mutually exclusive with automatic segmented/uniform speed policies.
+- For templates with time-range splicing enabled, triggering full-match generation from session details, the analysis page or a video-library re-render first opens a range-selection dialog on the session footage timeline. Mark multiple kept ranges, choose fast-forward or removal for unmarked gaps, and keep the original recording read-only.
+- The time-range splicing dialog now lets each gap independently use fast-forward or removal with its own fast-forward speed, and supports selecting multiple gaps to apply one policy at once. Adding or removing kept ranges preserves existing gap policies where possible; new gaps use the template defaults.
+- `POST /api/v1/videos/tasks` accepts and validates `time_splice`; the selection, generated timeline plan and template configuration are persisted with the task and included in its idempotency key. Time-range splicing is available only for full matches.
+
+### Changed
+
+- Recording now stops automatically when the log emits `GAME_ENDED` (the result animation has started): after a default 3-second delay that keeps the result animation's closing frames, without watching for a `LoadingScreen.log` scene unload or waiting for the player to click past the result. The new editable `capture_post_game_delay_seconds` setting (0.5–30.0 s) replaces `capture_post_game_max_wait_seconds`.
+- The session list refreshes the current page and filters automatically on `session.ended`; no manual browser refresh is needed.
+- Template summaries now expose time-range splicing fields; the API, architecture, database, video pipeline and test-plan documentation were updated.
+
+### Tests
+
+- Added `tests/test_time_splice.py` for mutual exclusion with automatic speed, per-gap fast-forward/removal with independent speeds, gap-boundary alignment validation, kept-range limits and mixed-policy FFmpeg rendering.
+- Extended `tests/test_runner_offsets.py` for the configurable tail after the result animation without scene exit; added frontend `tests/timeSplice.test.ts` for range merging, duration estimates and validation, and extended `tests/sessionsView.test.ts` for automatic refresh when a match ends.
+- Added frontend `tests/timeSpliceDialog.test.ts` for per-gap settings and multi-select batch application; extended `tests/timeSplice.test.ts` for gap derivation, policy inheritance and gap alignment validation.
+
+## [0.19.0] - 2026-12-16
+
+### Added
+
+- The Sessions page now has a Final rank column: it shows the placement identified from the game log, or Unknown when no placement has been identified.
+- Added a visible explanation of confidence on the Sessions page: it reflects how reliably the parser detected the session and is an indicator of detection quality, not a win rate, rank or analysis score.
+- Sessions on the current page can now be selected for batch deletion, optionally deleting their local recording files too. Added the idempotent `POST /api/v1/sessions/batch-delete` endpoint, scoped to the active profile, returning deleted IDs, missing/already-deleted IDs and file deletion results.
+
+### Tests
+
+- Added `tests/sessionsView.test.ts` (final ranks and confidence explanation, selecting across rows, batch deletion, the file deletion option and partial-failure warnings) and backend batch deletion tests (profile isolation, idempotent retries, explicit opt-in for file deletion, empty ID validation).
+
+## [0.18.1] - 2026-12-15
+
+### Fixed
+
+- Fixed the cover "Enabled" checkbox reverting after saving a template to the profile with the cover disabled. The local API now persists the full cover configuration and honors the template setting when deciding whether to generate a cover.
+- Moved the cover card before the opening card in Templates so the configuration order matches the rendered video structure.
+
+## [0.18.0] - 2026-12-15
+
+### Added
+
+- The cover card in Templates now has an Enabled checkbox. Unchecking it makes renders from that template skip the cover image and leaves `video_asset.cover_path` empty.
+- Cover title/subtitle overrides, evidence text, brand badge/text, display toggles for hero/rank/duration/date/evidence, and background, accent, title, body and footer colors are all configurable in the template. Templates without a `cover` section default to an enabled cover. The built-in template is now version `1.5.0`.
+
+### Tests
+
+- Added `tests/test_cover.py` (cover text/color overrides, color validation, old templates defaulting to enabled) and extended `tests/test_full_replay.py` to verify cover settings persist through the template API and a disabled cover produces no file and an empty `cover_path`.
+
+## [0.17.0] - 2026-12-15
+
+### Added
+
+- The outro card in Templates now has an Enabled checkbox. Saving with it unchecked omits the outro segment and its duration, and skips outro asset validation and rendering. The built-in template is now version `1.4.0` (`outro.enabled` defaults to `true`); templates without the field still enable the outro, and the legacy `outro.mode = "none"` still means no outro.
+
+### Tests
+
+- Extended `tests/test_full_replay.py`: a disabled outro reports `outro_ms == 0`, emits no `OUTRO` segment, prepares no outro assets, and is verified in a full render.
+
+## [0.16.0] - 2026-12-14
+
+### Added
+
+- The BGM picker for match rendering now has a Drives list and Recent paths: Windows drive letters (with volume label and drive kind) appear at the top and jump on click; recently browsed folders and chosen files are remembered, and can be selected with a click, confirmed with a double click, removed one by one or cleared. Without an initial path the picker opens in the last-used folder, reducing manual typing.
+- Added the read-only `GET /api/v1/system/drives` endpoint returning `{drives: [{name, path, label, kind}]}`.
+
+### Tests
+
+- Extended `tests/test_file_browser.py` (drive formatting/sorting, drives endpoint) and added frontend `tests/pickerHistory.test.ts` (dedupe, length cap, remove/clear, malformed data ignored, last directory).
+
+## [0.15.0] - 2026-12-14
+
+### Added
+
+- The video library can delete rendered assets: each asset card has a Delete button and the confirmation dialog offers "Also delete the local rendered file". Only files this app generated (under `data/videos` and `data/covers`) are removed; files on other paths are kept and reported, and raw recordings are never touched.
+- BGM selection at render time can browse local files: the BGM fields on the detail and analysis pages gained a Browse button that opens a read-only folder picker with parent navigation, absolute-path entry and an audio-extension filter; the chosen file is written back as an absolute path.
+
+### Changed
+
+- Added the read-only `GET /api/v1/system/browse` endpoint returning subfolders and files of a directory (audio suffixes by default) for the local file picker.
+- Added `DELETE /api/v1/videos/assets/{asset_id}` with an optional `delete_files` parameter.
+
+### Tests
+
+- Added `tests/test_video_assets.py` (keep files by default, delete files, refuse files outside the data root, 404 for missing assets) and `tests/test_file_browser.py` (default folder, file input lists its parent, extension filtering, invalid path rejection).
+
+## [0.14.0] - 2026-12-14
+
+### Added
+
+- Automatic analysis now runs on a background task queue: the capture agent owns a single-worker queue, session finalization and recording verification only enqueue work, de-duplicated by `session_id`, and startup re-enqueues the 3 most recent "recording completed, first place, analysis still `PENDING`" sessions. The next game's recording is no longer delayed by the previous game's analysis, and the same input is never analyzed twice.
+- `GetRecordStatus` is queried before `StartRecord`: when OBS is already recording (leftover output or a manual recording) the existing output is adopted and its file is collected by the same `StopRecord` instead of failing to start.
+- `StartRecord` retries are configurable through `BGS_OBS__START_ATTEMPTS` (default 3) and `BGS_OBS__START_RETRY_SECONDS` (default 2, linear backoff).
+
+### Tests
+
+- Added `tests/test_analysis_queue.py` (queue de-duplication, eligibility filtering, startup recovery) plus coverage for adopting an active recording, configurable retry counts and queued auto analysis.
+
+## [0.13.0] - 2026-12-14
+
+### Added
+
+- The settings page gained an External tools card showing the resolved ffmpeg / ffprobe paths, with a warning and a `BGS_FFMPEG_PATH` / `BGS_FFPROBE_PATH` hint when they are missing. `GET /api/v1/agent/status` now returns a `tools` block (`ffmpeg`, `ffprobe`, `missing`); misses are cached for 10 seconds so polling does not scan the disk constantly.
+- When a verified recording is a first place, `analysis_auto_first_place` triggers one `AUTO_FIRST_PLACE` analysis, matching the normal finish path.
+
+### Fixed
+
+- A rejected `StartRecord` (for example the "unknown error" left by an unclean previous output) or a dead connection now rebuilds the OBS client and retries up to 3 times (2 s then 4 s backoff). Each failure logs `obs_start_failed` instead of immediately failing the game.
+- A recording that heals on a later verification round is no longer marked `FAILED`: only rows still unverified when the loop ends are failed.
+
+### Tests
+
+- Added coverage for `StartRecord` retries and exhaustion, the negative tool cache, the `tools` block on `/agent/status`, and auto analysis after verification for first place versus other ranks.
+
+## [0.12.2] - 2026-12-14
+
+### Fixed
+
+- Fixed two consecutive recordings being reported as failed: after `StopRecord`, any ffprobe failure marked the recording `FAILED` even though the file was intact, and the real reason was discarded in favour of "file is missing or not a playable video". The probe reason is now preserved (ffprobe missing / exit code / file absent / size not stable) and the finalize window grew from 20 seconds to a configurable 60 seconds (`BGS_OBS__FINALIZE_TIMEOUT_SECONDS`).
+- Added background recording verification: when the file exists but cannot be verified yet, the recording is marked `PENDING` and the capture agent retries with backoff, filling in duration, size, codec, resolution and fps. A successful check flips it to `COMPLETED`; only exhausted retries mark it `FAILED`, keeping the reason. Historical records with the same failure are healed on startup.
+- Added shared ffmpeg/ffprobe resolution: `BGS_FFMPEG_PATH`/`BGS_FFPROBE_PATH` overrides first, then PATH, then well-known WinGet, Chocolatey, Scoop and `Program Files` locations, so a long-lived terminal with a stale PATH can no longer hide ffmpeg from the API. Startup logs the result (`tooling_ready`/`tooling_missing`).
+- Replayed the two affected recordings against their real files to repair the database rows; the files themselves were never modified.
+
+### Tests
+
+- Added `tests/test_tooling.py` and `tests/test_runner_verification.py`, and extended `tests/test_obs_recorder.py` to cover probe reasons, an existing but unverifiable file, and OBS returning no path.
+
 ## [0.12.1] - 2026-12-14
 
 ### Fixed

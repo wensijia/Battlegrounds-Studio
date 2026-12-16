@@ -159,5 +159,4 @@ def cover_meta(session: GameSession, duration_ms: int) -> dict[str, Any]:
         "rank": rank,
         "duration": f"{minutes} 分 {seconds:02d} 秒",
         "date": (session.started_at or datetime.now()).strftime("%Y-%m-%d"),
-        "evidence": "由 Power.log 与本地录像生成 · 事件证据分级",
     }

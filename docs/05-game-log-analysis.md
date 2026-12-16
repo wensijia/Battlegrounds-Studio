@@ -140,9 +140,9 @@ Verbose=true
 - `GAME_STARTED` 以 `source=LOG`、`confidence=0.9` 打开一个 `game_session`，并创建
   待启动的 `recording`；日志模式下 OBS 延迟到首个非快照 `MINION_PURCHASED` 才启动。
   若该事件始终未出现，对局会正常关闭并标记录像未启动。
-- `GAME_ENDED` 在 `GAME_ENDED` 后继续录像，监听 `LoadingScreen.log` 中 `GAMEPLAY → BACON` 的场景
-  卸载标记；玩家离开对局棋盘后 1 秒停止。若该日志不可用，则以
-  `capture_post_game_max_wait_seconds`（默认 60 秒）为兜底上限。
+- `GAME_ENDED` 表示结算动画开始，之后的短延迟用于保留结算动画尾帧；不再监听
+  `LoadingScreen.log` 的场景卸载，也不等待玩家点击结束结算。录制器在
+  `capture_post_game_delay_seconds`（默认 3 秒，可配置 0.5–30 秒）后停止。
 - 如果没有收到 `GAME_ENDED`，进程退出会在 30 秒宽限期后结束日志对局；`stop_reason`
   记录原因。
 - 如果没有可用的 `Power.log` 源且 `capture_fallback_record` 为 true，则在首次看到

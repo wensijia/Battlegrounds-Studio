@@ -4,10 +4,13 @@ import type {
   AgentStatus,
   Analysis,
   AnalysisRun,
+  BrowseListing,
+  BatchDeleteSessionsResult,
   ConfigPayload,
   Dashboard,
   DeleteSessionResult,
   DirectoriesPayload,
+  DrivesPayload,
   GameEvent,
   Health,
   Highlight,
@@ -24,7 +27,9 @@ import type {
   RuntimeConfig,
   SessionDetail,
   SessionSummary,
+  TimeSpliceSelection,
   VideoAsset,
+  VideoAssetDeleteResult,
   VideoTask,
   VideoTaskList,
   VideoTemplateDeleteResult,
@@ -82,6 +87,11 @@ export const sessionApi = {
       `/sessions/${id}${deleteFiles ? '?delete_files=true' : ''}`,
       { method: 'DELETE' },
     ),
+  removeMany: (ids: string[], deleteFiles = false) =>
+    request<BatchDeleteSessionsResult>('/sessions/batch-delete', {
+      method: 'POST',
+      body: { session_ids: ids, delete_files: deleteFiles },
+    }),
   events: (id: string) => request<GameEvent[]>(`/sessions/${id}/events`),
 }
 
@@ -140,6 +150,14 @@ export const agentApi = {
 
 export const systemApi = {
   directories: () => request<DirectoriesPayload>('/system/directories'),
+  drives: () => request<DrivesPayload>('/system/drives'),
+  browse(path?: string, extensions?: string) {
+    const params = new URLSearchParams()
+    if (path) params.set('path', path)
+    if (extensions) params.set('extensions', extensions)
+    const query = params.toString()
+    return request<BrowseListing>(`/system/browse${query ? `?${query}` : ''}`)
+  },
 }
 
 export { apiBase, ApiError, wsUrl } from './client'
@@ -154,6 +172,7 @@ export const videoApi = {
     highlight_id?: string | null
     bgm_paths?: string[]
     force?: boolean
+    time_splice?: TimeSpliceSelection
   }) {
     return request<VideoTask>('/videos/tasks', {
       method: 'POST',
@@ -221,6 +240,13 @@ export const videoApi = {
   assets(sessionId?: string) {
     const query = sessionId ? `?session_id=${encodeURIComponent(sessionId)}` : ''
     return request<VideoAsset[]>(`/videos/assets${query}`)
+  },
+  remove(id: string, deleteFiles = false) {
+    const query = deleteFiles ? '?delete_files=true' : ''
+    return request<VideoAssetDeleteResult>(
+      `/videos/assets/${encodeURIComponent(id)}${query}`,
+      { method: 'DELETE' },
+    )
   },
   fileUrl(id: string) {
     return `${apiBase}/videos/assets/${id}/file`

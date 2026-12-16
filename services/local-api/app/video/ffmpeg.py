@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import contextlib
-import shutil
 import subprocess
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.tooling import resolve_tool
 from app.video.timeline import TimelineDocument
 
 
@@ -56,7 +56,7 @@ def build_args(
     output: Path,
     ass_name: str = "subtitles.ass",
 ) -> list[str]:
-    ffmpeg = shutil.which("ffmpeg")
+    ffmpeg = resolve_tool("ffmpeg")
     if ffmpeg is None:
         raise RenderError("FFmpeg is not installed", code="FFMPEG_NOT_FOUND")
     clip = document.clips[0]

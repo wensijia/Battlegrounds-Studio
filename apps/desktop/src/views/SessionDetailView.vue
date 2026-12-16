@@ -4,13 +4,16 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import EmptyState from '../components/EmptyState.vue'
+import FilePickerDialog from '../components/FilePickerDialog.vue'
 import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
+import TimeSpliceDialog from '../components/TimeSpliceDialog.vue'
 import { ApiError, recordingApi, sessionApi, videoApi } from '../api'
 import type {
   GameEvent,
   PlaybackPlan,
   SessionDetail,
+  TimeSpliceSelection,
   VideoTemplateSummary,
 } from '../api/types'
 import { useLabels } from '../i18n/labels'
@@ -39,10 +42,41 @@ const templates = ref<VideoTemplateSummary[]>([])
 const templateId = ref('battlegrounds_full_replay')
 const bgmPathA = ref('')
 const bgmPathB = ref('')
+const bgmPickerOpen = ref(false)
+const bgmPickerTarget = ref<'a' | 'b'>('a')
 const plan = ref<PlaybackPlan | null>(null)
+const timeSpliceOpen = ref(false)
+const timeSpliceError = ref<string | null>(null)
+
+const selectedTemplate = computed(() =>
+  templates.value.find((item) => item.id === templateId.value),
+)
+
+const timeSpliceMaxSegments = computed(() => selectedTemplate.value?.time_splice_max_segments ?? 8)
+const timeSpliceDefaultGapMode = computed(
+  () => selectedTemplate.value?.time_splice_default_gap_mode ?? 'FAST_FORWARD',
+)
+const timeSpliceDefaultGapSpeed = computed(
+  () => selectedTemplate.value?.time_splice_default_gap_speed ?? 2,
+)
 
 function selectedBgmPaths(): string[] {
   return [bgmPathA.value.trim(), bgmPathB.value.trim()].filter(Boolean)
+}
+
+const bgmPickerInitial = computed(() =>
+  bgmPickerTarget.value === 'b' ? bgmPathB.value.trim() : bgmPathA.value.trim(),
+)
+
+function openBgmPicker(target: 'a' | 'b'): void {
+  bgmPickerTarget.value = target
+  bgmPickerOpen.value = true
+}
+
+function applyBgmPath(path: string): void {
+  if (bgmPickerTarget.value === 'b') bgmPathB.value = path
+  else bgmPathA.value = path
+  bgmPickerOpen.value = false
 }
 
 const sessionId = computed(() => String(route.params.id ?? ''))
@@ -105,10 +139,11 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
-async function generateFull(): Promise<void> {
+async function submitFull(selection?: TimeSpliceSelection): Promise<void> {
   if (!detail.value) return
   generating.value = true
   error.value = null
+  if (timeSpliceOpen.value) timeSpliceError.value = null
   try {
     await videoApi.create({
       session_id: detail.value.id,
@@ -116,13 +151,37 @@ async function generateFull(): Promise<void> {
       orientation: 'LANDSCAPE',
       template_id: templateId.value,
       bgm_paths: selectedBgmPaths(),
+      ...(selection ? { time_splice: selection } : {}),
     })
+    timeSpliceOpen.value = false
     await router.push('/videos')
   } catch (err) {
-    error.value = err instanceof ApiError ? err.message : t('detail.generateFailed')
+    const message = err instanceof ApiError ? err.message : t('detail.generateFailed')
+    error.value = message
+    if (timeSpliceOpen.value) timeSpliceError.value = message
   } finally {
     generating.value = false
   }
+}
+
+async function generateFull(): Promise<void> {
+  if (!detail.value) return
+  if (selectedTemplate.value?.time_splice_enabled) {
+    timeSpliceError.value = null
+    timeSpliceOpen.value = true
+    return
+  }
+  await submitFull()
+}
+
+async function confirmTimeSplice(selection: TimeSpliceSelection): Promise<void> {
+  await submitFull(selection)
+}
+
+function cancelTimeSplice(): void {
+  if (generating.value) return
+  timeSpliceOpen.value = false
+  timeSpliceError.value = null
 }
 
 async function loadTemplates(): Promise<void> {
@@ -138,6 +197,10 @@ async function loadTemplates(): Promise<void> {
 }
 
 async function loadPlan(): Promise<void> {
+  if (selectedTemplate.value?.time_splice_enabled) {
+    plan.value = null
+    return
+  }
   try {
     plan.value = await videoApi.playbackPlan(sessionId.value, templateId.value)
   } catch {
@@ -185,7 +248,16 @@ onMounted(() => {
         </option>
       </select>
       <span
-        v-if="detail?.recording?.status === 'COMPLETED' && plan"
+        v-if="
+          detail?.recording?.status === 'COMPLETED' &&
+          selectedTemplate?.time_splice_enabled
+        "
+        class="muted small"
+      >
+        {{ t('detail.timeSpliceHint') }}
+      </span>
+      <span
+        v-else-if="detail?.recording?.status === 'COMPLETED' && plan"
         class="muted small"
         :title="plan.stale ? t('detail.estimateStale') : t('detail.estimateHint')"
       >
@@ -220,11 +292,21 @@ onMounted(() => {
     <div class="form-grid">
       <div class="field">
         <label for="detail-bgm-a">{{ t('detail.bgmA') }}</label>
-        <input id="detail-bgm-a" v-model="bgmPathA" class="input mono" type="text" />
+        <div class="row">
+          <input id="detail-bgm-a" v-model="bgmPathA" class="input mono" type="text" />
+          <button class="btn btn-ghost btn-sm" type="button" @click="openBgmPicker('a')">
+            {{ t('common.browse') }}
+          </button>
+        </div>
       </div>
       <div class="field">
         <label for="detail-bgm-b">{{ t('detail.bgmB') }}</label>
-        <input id="detail-bgm-b" v-model="bgmPathB" class="input mono" type="text" />
+        <div class="row">
+          <input id="detail-bgm-b" v-model="bgmPathB" class="input mono" type="text" />
+          <button class="btn btn-ghost btn-sm" type="button" @click="openBgmPicker('b')">
+            {{ t('common.browse') }}
+          </button>
+        </div>
       </div>
     </div>
   </section>
@@ -432,6 +514,27 @@ onMounted(() => {
       </span>
     </label>
   </ConfirmDialog>
+
+  <FilePickerDialog
+    :open="bgmPickerOpen"
+    :title="t('filePicker.bgmTitle')"
+    :extensions="'mp3,wav,m4a,aac,flac,ogg'"
+    :initial-path="bgmPickerInitial"
+    @close="bgmPickerOpen = false"
+    @select="applyBgmPath"
+  />
+  <TimeSpliceDialog
+    :open="timeSpliceOpen"
+    :video-src="videoSrc ?? ''"
+    :duration-ms="detail?.recording?.duration_ms ?? 0"
+    :max-segments="timeSpliceMaxSegments"
+    :default-gap-mode="timeSpliceDefaultGapMode"
+    :default-gap-speed="timeSpliceDefaultGapSpeed"
+    :busy="generating"
+    :error="timeSpliceError"
+    @confirm="confirmTimeSplice"
+    @cancel="cancelTimeSplice"
+  />
 </template>
 
 <style scoped>

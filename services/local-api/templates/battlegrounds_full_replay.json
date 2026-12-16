@@ -1,8 +1,8 @@
 {
   "id": "battlegrounds_full_replay",
   "name": "完整对局录播",
-  "version": "1.3.0",
-  "description": "一局完整酒馆战棋对局：固定机位全屏主体，粉色开场文字，互动引导与片尾，默认整体匀速，也可切换分段变速。",
+  "version": "1.5.0",
+  "description": "一局完整酒馆战棋对局：固定机位全屏主体，粉色开场文字，互动引导与片尾，封面可单独配置与关闭，默认整体匀速，也可切换分段变速。",
   "orientation": "LANDSCAPE",
   "opening": {
     "enabled": true,
@@ -103,6 +103,7 @@
     ]
   },
   "outro": {
+    "enabled": true,
     "mode": "generated",
     "asset_path": null,
     "duration_ms": 5500,
@@ -156,6 +157,26 @@
         "align": "center"
       }
     ]
+  },
+  "cover": {
+    "enabled": true,
+    "title_override": "",
+    "subtitle_override": "",
+    "show_brand": true,
+    "brand_badge": "B",
+    "brand_text": "BATTLEGROUNDS STUDIO",
+    "show_hero": true,
+    "show_rank": true,
+    "show_duration": true,
+    "show_date": true,
+    "show_evidence": true,
+    "evidence_text": "由 Power.log 与本地录像生成 · 事件证据分级",
+    "background_top": "#0C0E12",
+    "background_bottom": "#261F16",
+    "accent_color": "#F0B44A",
+    "title_color": "#FFFFFF",
+    "text_color": "#D6D0C4",
+    "footer_color": "#949088"
   },
   "audio": {
     "target_lufs": -14.0,

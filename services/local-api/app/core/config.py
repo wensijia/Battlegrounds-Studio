@@ -36,6 +36,11 @@ class ObsSettings(BaseModel):
     connect_timeout_seconds: float = 3.0
     request_timeout_seconds: float = 8.0
     stop_timeout_seconds: float = 20.0
+    # StopRecord can resolve before OBS has finished muxing a large file.
+    finalize_timeout_seconds: float = 60.0
+    # StartRecord is retried on a fresh connection when OBS rejects it.
+    start_attempts: int = 3
+    start_retry_seconds: float = 2.0
 
     @property
     def uri(self) -> str:
@@ -74,7 +79,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "Battlegrounds Studio"
-    version: str = "0.12.1"
+    version: str = "0.20.0"
     env: Literal["dev", "test", "prod"] = "dev"
     host: str = "127.0.0.1"
     port: int = 8787

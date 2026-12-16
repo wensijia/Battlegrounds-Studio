@@ -44,6 +44,12 @@ export interface LogSource {
   detail: string | null
 }
 
+export interface ToolingStatus {
+  ffmpeg: string | null
+  ffprobe: string | null
+  missing: string[]
+}
+
 export interface AgentStatus {
   running: boolean
   enabled: boolean
@@ -54,6 +60,7 @@ export interface AgentStatus {
   active_session_id: string | null
   obs: ObsStatus
   log_source: LogSource
+  tools: ToolingStatus
   last_error: string | null
   started_at: string | null
   updated_at: string | null
@@ -143,6 +150,16 @@ export interface Recording {
 
 export interface DeleteSessionResult {
   message: string
+  files_deleted: number
+  file_errors: string[]
+}
+
+export interface BatchDeleteSessionsResult {
+  message: string
+  requested: number
+  deleted: number
+  deleted_ids: string[]
+  missing_ids: string[]
   files_deleted: number
   file_errors: string[]
 }
@@ -251,7 +268,7 @@ export interface RuntimeConfig {
   capture_fallback_record: boolean
   capture_fallback_seconds: number
   capture_poll_seconds: number
-  capture_post_game_max_wait_seconds: number
+  capture_post_game_delay_seconds: number
   capture_log_dir: string | null
   privacy_keep_raw_lines: boolean
   ui_theme: string
@@ -280,6 +297,30 @@ export interface DirectoryInfo {
 export interface DirectoriesPayload {
   data_root: string
   directories: DirectoryInfo[]
+}
+
+export interface BrowseEntry {
+  name: string
+  path: string
+  size: number | null
+}
+
+export interface BrowseListing {
+  path: string
+  parent: string | null
+  directories: BrowseEntry[]
+  files: BrowseEntry[]
+}
+
+export interface DriveEntry {
+  name: string
+  path: string
+  label: string
+  kind: string
+}
+
+export interface DrivesPayload {
+  drives: DriveEntry[]
 }
 
 export interface EventEnvelope {
@@ -387,6 +428,10 @@ export interface VideoTemplateSummary {
   speed_uniform_speed: number
   speed_strategy: SpeedStrategy
   target_duration_ms: number | null
+  time_splice_enabled: boolean
+  time_splice_max_segments: number
+  time_splice_default_gap_mode: TimeSpliceGapMode
+  time_splice_default_gap_speed: number
 }
 
 export interface TemplateTextStyle {
@@ -469,6 +514,7 @@ export interface TemplateInteraction {
 }
 
 export interface TemplateOutro {
+  enabled: boolean
   mode: 'none' | 'generated' | 'image' | 'video'
   asset_path: string | null
   duration_ms: number
@@ -476,6 +522,27 @@ export interface TemplateOutro {
   hard_cut: boolean
   dim: number
   lines: TemplateTextLine[]
+}
+
+export interface TemplateCover {
+  enabled: boolean
+  title_override: string
+  subtitle_override: string
+  show_brand: boolean
+  brand_badge: string
+  brand_text: string
+  show_hero: boolean
+  show_rank: boolean
+  show_duration: boolean
+  show_date: boolean
+  show_evidence: boolean
+  evidence_text: string
+  background_top: string
+  background_bottom: string
+  accent_color: string
+  title_color: string
+  text_color: string
+  footer_color: string
 }
 
 export interface TemplateAudioTrack {
@@ -526,7 +593,11 @@ export interface TemplateOutput {
   allow_upscale: boolean
 }
 
-export type SpeedStrategy = 'CONTENT_FIRST' | 'TARGET_DURATION' | 'UNIFORM_SPEED'
+export type SpeedStrategy =
+  | 'CONTENT_FIRST'
+  | 'TARGET_DURATION'
+  | 'UNIFORM_SPEED'
+  | 'TIME_SPLICE'
 
 export type SpeedSegmentType =
   | 'BODY'
@@ -538,6 +609,8 @@ export type SpeedSegmentType =
   | 'COMBAT_KEY'
   | 'COMBAT_RESULT'
   | 'FINAL_COMBAT'
+  | 'TIME_SPLICE_KEEP'
+  | 'TIME_SPLICE_GAP'
 
 export interface TemplateSpeedProfile {
   key_recruit: number
@@ -617,6 +690,35 @@ export interface PlaybackPlan {
   stale: boolean
 }
 
+export type TimeSpliceGapMode = 'FAST_FORWARD' | 'REMOVE'
+
+export interface TimeSpliceSpec {
+  enabled: boolean
+  max_segments: number
+  default_gap_mode: TimeSpliceGapMode
+  default_gap_speed: number
+}
+
+export interface TimeSpliceRange {
+  start_ms: number
+  end_ms: number
+}
+
+export interface TimeSpliceGapPolicy {
+  start_ms: number
+  end_ms: number
+  mode: TimeSpliceGapMode
+  speed?: number
+}
+
+export interface TimeSpliceSelection {
+  ranges: TimeSpliceRange[]
+  gaps?: TimeSpliceGapPolicy[]
+  /** Legacy fallback used when ``gaps`` is omitted or a gap has no speed. */
+  gap_mode?: TimeSpliceGapMode
+  gap_speed?: number
+}
+
 export interface ReplayTemplate {
   id: string
   name: string
@@ -628,9 +730,11 @@ export interface ReplayTemplate {
   hud: TemplateHud
   interaction: TemplateInteraction
   outro: TemplateOutro
+  cover: TemplateCover
   audio: TemplateAudio
   output: TemplateOutput
   speed: TemplateSpeed
+  time_splice: TimeSpliceSpec
 }
 
 export interface VideoTemplateDetail {
@@ -641,4 +745,10 @@ export interface VideoTemplateDetail {
 export interface VideoTemplateDeleteResult {
   message: string
   reverted_to_builtin: boolean
+}
+
+export interface VideoAssetDeleteResult {
+  message: string
+  files_deleted: number
+  file_errors: string[]
 }

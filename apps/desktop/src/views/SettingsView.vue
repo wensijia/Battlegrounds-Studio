@@ -5,6 +5,7 @@ import PageHeader from '../components/PageHeader.vue'
 import StatusPill from '../components/StatusPill.vue'
 import { ApiError, agentApi, configApi, systemApi } from '../api'
 import type {
+  AgentStatus,
   ConfigPayload,
   DirectoriesPayload,
   DirectoryInfo,
@@ -21,6 +22,7 @@ const labels = useLabels()
 const config = ref<ConfigPayload | null>(null)
 const directories = ref<DirectoriesPayload | null>(null)
 const discovery = ref<LogDirDiscovery | null>(null)
+const agentStatus = ref<AgentStatus | null>(null)
 const loading = ref(true)
 const error = ref<string | null>(null)
 const saving = ref(false)
@@ -40,26 +42,34 @@ const form = reactive<RuntimeConfig>({
   capture_fallback_record: true,
   capture_fallback_seconds: 20,
   capture_poll_seconds: 2,
-  capture_post_game_max_wait_seconds: 60,
+  capture_post_game_delay_seconds: 3,
   capture_log_dir: null,
   privacy_keep_raw_lines: false,
   ui_theme: 'dark',
 })
 
 const selectedCandidate = computed(() => discovery.value?.selected ?? null)
+const missingTools = computed(() => agentStatus.value?.tools.missing ?? [])
+const missingToolLabels = computed(() =>
+  missingTools.value
+    .map((name) => (name === 'ffmpeg' ? t('settings.toolFfmpeg') : t('settings.toolFfprobe')))
+    .join(' / '),
+)
 
 async function load(): Promise<void> {
   loading.value = true
   error.value = null
   try {
-    const [nextConfig, nextDirectories, nextDiscovery] = await Promise.all([
+    const [nextConfig, nextDirectories, nextDiscovery, nextStatus] = await Promise.all([
       configApi.get(),
       systemApi.directories(),
       agentApi.logSources(),
+      agentApi.status(),
     ])
     config.value = nextConfig
     directories.value = nextDirectories
     discovery.value = nextDiscovery
+    agentStatus.value = nextStatus
     Object.assign(form, nextConfig.values)
     logPath.value = nextConfig.values.capture_log_dir ?? ''
   } catch (err) {
@@ -78,7 +88,7 @@ async function save(): Promise<void> {
       capture_fallback_record: form.capture_fallback_record,
       capture_fallback_seconds: Number(form.capture_fallback_seconds),
       capture_poll_seconds: Number(form.capture_poll_seconds),
-      capture_post_game_max_wait_seconds: Number(form.capture_post_game_max_wait_seconds),
+      capture_post_game_delay_seconds: Number(form.capture_post_game_delay_seconds),
       capture_log_dir: form.capture_log_dir?.trim() || null,
       privacy_keep_raw_lines: form.privacy_keep_raw_lines,
       ui_theme: form.ui_theme,
@@ -272,17 +282,17 @@ onMounted(() => {
               />
             </div>
             <div class="field">
-              <label for="post-game-delay">{{ t('settings.postGameMaxWait') }}</label>
+              <label for="post-game-delay">{{ t('settings.postGameDelay') }}</label>
               <input
                 id="post-game-delay"
-                v-model.number="form.capture_post_game_max_wait_seconds"
+                v-model.number="form.capture_post_game_delay_seconds"
                 class="input"
                 type="number"
-                min="10"
-                max="180"
-                step="1"
+                min="0.5"
+                max="30"
+                step="0.5"
               />
-              <p class="hint">{{ t('settings.postGameMaxWaitHint') }}</p>
+              <p class="hint">{{ t('settings.postGameDelayHint') }}</p>
             </div>
             <div class="field">
               <label for="theme">{{ t('settings.theme') }}</label>
@@ -374,6 +384,35 @@ onMounted(() => {
           <div class="kv">
             <dt>{{ t('settings.dataRoot') }}</dt>
             <dd class="mono">{{ config.data_root }}</dd>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>{{ t('settings.tools') }}</h2>
+          <span class="spacer" />
+          <StatusPill
+            :label="missingTools.length ? t('settings.toolMissing') : t('settings.ready')"
+            :tone="missingTools.length ? 'warn' : 'ok'"
+            :dot="false"
+          />
+        </div>
+
+        <p class="muted">{{ t('settings.toolsIntro') }}</p>
+
+        <div v-if="missingTools.length" class="notice notice-error mt-4">
+          {{ t('settings.toolsMissing', { tools: missingToolLabels }) }}
+        </div>
+
+        <div class="detail-grid mt-4">
+          <div class="kv">
+            <dt>{{ t('settings.toolFfmpeg') }}</dt>
+            <dd class="mono">{{ agentStatus?.tools.ffmpeg ?? t('settings.toolPathMissing') }}</dd>
+          </div>
+          <div class="kv">
+            <dt>{{ t('settings.toolFfprobe') }}</dt>
+            <dd class="mono">{{ agentStatus?.tools.ffprobe ?? t('settings.toolPathMissing') }}</dd>
           </div>
         </div>
       </section>

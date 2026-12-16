@@ -68,7 +68,11 @@ def test_first_place_finish_runs_automatic_analysis(client: TestClient) -> None:
     agent._pending_result = "WON"
     agent._pending_log_start = False
 
-    asyncio.run(agent._finish_session("GAME_ENDED", 1))
+    async def finish() -> None:
+        await agent._finish_session("GAME_ENDED", 1)
+        await agent.flush_analysis_jobs()
+
+    asyncio.run(finish())
 
     with container.session_factory() as db:
         stored = db.get(GameSession, session_id)

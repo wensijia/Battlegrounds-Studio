@@ -56,10 +56,10 @@ SQLite，然后才发布 WebSocket 通知。
 4. `PowerLogTailer` 只读取已持久化偏移量之后的字节。新文件的首次读取从 EOF 开始，因此
    不会重放旧对局。
 5. `PowerLogParser.feed()` 产出带置信度评分的 `ParsedEvent`。
-6. `GAME_STARTED` 创建 `game_session`（来源 `LOG`）并启动录像器。`GAME_ENDED` 在
-   `GAME_ENDED` 后监听 `LoadingScreen.log` 的 `GAMEPLAY → BACON` 场景卸载标记，
-   在玩家离开对局棋盘后 1 秒停止；若日志不可用，则以
-   `capture_post_game_max_wait_seconds`（默认 60 秒）为兜底上限。
+6. `GAME_STARTED` 创建 `game_session`（来源 `LOG`）并启动录像器。`GAME_ENDED`
+   表示结算动画已开始；不再监听 `LoadingScreen.log` 或等待玩家点击结束结算，
+   而是在 `capture_post_game_delay_seconds`（默认 3 秒，可配置 0.5–30 秒）后
+   自动停止录像，以保留结算动画尾帧。进程退出与日志轮转仍按各自路径停止。
 7. 停止时，ffprobe 元数据写入 `recording` 行；对局被标记为 `COMPLETED`，事件总线发布
    `session.ended`。
 8. 每个事件都会插入 `game_event`，尾部读取器的偏移量持久化到 `log_source_state`，

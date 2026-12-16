@@ -82,7 +82,11 @@ Environment variables use the `BGS_` prefix; nested settings use `__`.
 | `BGS_OBS__SCENE_NAME` | unset | Optional scene assertion |
 | `BGS_OBS__CONNECT_TIMEOUT_SECONDS` | `3` | |
 | `BGS_OBS__REQUEST_TIMEOUT_SECONDS` | `8` | |
-| `BGS_OBS__STOP_TIMEOUT_SECONDS` | `20` | |
+| `BGS_OBS__STOP_TIMEOUT_SECONDS` | `20` | Seconds to wait for the `StopRecord` response |
+| `BGS_OBS__FINALIZE_TIMEOUT_SECONDS` | `60` | Seconds to wait until OBS finishes the file and ffprobe can read it |
+| `BGS_OBS__START_ATTEMPTS` | `3` | Max `StartRecord` attempts; each retry uses a fresh connection |
+| `BGS_OBS__START_RETRY_SECONDS` | `2` | Backoff base per retry in seconds (grows linearly) |
+| `BGS_FFMPEG_PATH`, `BGS_FFPROBE_PATH` | unset | Pin the executables; wins over PATH and well-known locations |
 | `BGS_AGENT__ENABLED` | `true` | Start capture loop with API |
 | `BGS_AGENT__PROCESS_NAMES` | `["Hearthstone.exe","Hearthstone"]` | JSON list |
 | `BGS_AGENT__LOG_DIR` | unset | Manual log folder override |

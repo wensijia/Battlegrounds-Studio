@@ -42,7 +42,9 @@ timestamps.
 
 Indexes: `(profile_id, started_at)`, `(profile_id, ended_at)`.
 `source` is `LOG`, `PROCESS_FALLBACK` or `MANUAL`; `confidence` reflects parser
-certainty (0.9 for a clean `CREATE_GAME`/`GAME_ENDED` pair, 0.5 for a fallback).
+certainty (0.9 for a normal `LOG` start, 0.5 for a process fallback). It is an
+indicator of detection quality, not a win rate, rank or analysis score. `result_rank`
+is the final placement parsed from the game result, or null when it was not identified.
 
 ### `game_event`
 
@@ -97,7 +99,12 @@ matches `timeline_json` is a version `2.0` segment plan
 speed enabled the BODY is split into multiple segments carrying
 `source_start_ms/source_end_ms/speed/segment_type`) and embeds the `speed_plan`
 snapshot; `params_json` records the plan hash, strategy, target duration and
-estimated output length. `video_asset` stores the output path, duration, resolution, size, cover, orientation,
+estimated output length. Full-match tasks with time-range splicing use the
+`TIME_SPLICE` strategy, `timeline_json` stores `TIME_SPLICE_KEEP` /
+`TIME_SPLICE_GAP` segments, and `params_json.time_splice` stores the render
+request's selection, per-gap policies (`REMOVE` or independently sped
+`FAST_FORWARD`) and generated plan; raw recordings are unaffected.
+`video_asset` stores the output path, duration, resolution, size, cover, orientation,
 `template_id`, `quality_status` and `quality_report_json`. `review_record` remains
 reserved for publishing approval.
 
@@ -109,6 +116,10 @@ timestamps; unique on `(profile_id, template_id)`. Built-in templates come from
 per-profile overrides. Every row belongs to a profile. `config_json.speed` holds
 the speed policy (target duration, strategy, per-type defaults, protection
 context, idle thresholds and high-speed audio handling).
+`config_json.time_splice` holds the manual time-range splicing switch, maximum
+segment count, default gap action and fast-forward speed; it is mutually
+exclusive with automatic speed policies. This configuration lives in the
+template JSON, with no new table or column.
 
 ### `video_playback_plan`
 

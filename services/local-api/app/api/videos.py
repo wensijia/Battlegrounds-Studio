@@ -12,6 +12,7 @@ from app.schemas.video import (
     PlaybackPlanGenerate,
     PlaybackPlanOut,
     PlaybackPlanSave,
+    VideoAssetDeleteResult,
     VideoAssetOut,
     VideoTaskCreate,
     VideoTaskList,
@@ -144,6 +145,7 @@ def create_video_task(
         highlight_id=payload.highlight_id,
         bgm_paths=payload.bgm_paths,
         force=payload.force,
+        time_splice=payload.time_splice,
     )
     return VideoTaskOut.model_validate(task)
 
@@ -208,6 +210,25 @@ def get_video_asset(
 ) -> VideoAssetOut:
     return VideoAssetOut.model_validate(
         container.videos.get_asset(profile.id, asset_id)
+    )
+
+
+@router.delete(
+    "/videos/assets/{asset_id}", response_model=VideoAssetDeleteResult
+)
+def delete_video_asset(
+    asset_id: str,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+    delete_files: bool = Query(default=False),
+) -> VideoAssetDeleteResult:
+    files_deleted, file_errors = container.videos.delete_asset(
+        profile.id, asset_id, delete_files=delete_files
+    )
+    return VideoAssetDeleteResult(
+        message="Video asset deleted",
+        files_deleted=files_deleted,
+        file_errors=file_errors,
     )
 
 

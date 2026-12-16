@@ -25,6 +25,14 @@ class LogSourceOut(BaseModel):
     detail: str | None = None
 
 
+class ToolingOut(BaseModel):
+    """Resolved external binaries required for recording and rendering."""
+
+    ffmpeg: str | None = None
+    ffprobe: str | None = None
+    missing: list[str] = Field(default_factory=list)
+
+
 class AgentStatusOut(BaseModel):
     running: bool
     enabled: bool
@@ -35,6 +43,7 @@ class AgentStatusOut(BaseModel):
     active_session_id: str | None = None
     obs: ObsStatusOut
     log_source: LogSourceOut
+    tools: ToolingOut = Field(default_factory=ToolingOut)
     last_error: str | None = None
     started_at: datetime | None = None
     updated_at: datetime | None = None

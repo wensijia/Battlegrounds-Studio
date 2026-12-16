@@ -38,7 +38,8 @@ Alembic 迁移、WAL 模式，启用外键，忙等待超时为 5 秒。时间�
 
 索引：`(profile_id, started_at)`、`(profile_id, ended_at)`。
 `source` 取值为 `LOG`、`PROCESS_FALLBACK` 或 `MANUAL`；`confidence` 反映解析器的
-确定程度（干净的 `CREATE_GAME`/`GAME_ENDED` 配对为 0.9，回退为 0.5）。
+确定程度（正常 `LOG` 开局为 0.9，进程回退为 0.5），是识别质量的参考，不代表
+胜率、排名或分析得分。`result_rank` 是从对局结果解析出的最终名次，未识别时为空。
 
 ### `game_event`
 
@@ -89,6 +90,10 @@ STOPPING → COMPLETED`，其中 `FAILED`、`INTERRUPTED` 和 `UNAVAILABLE` 为�
 `timeline_json` 是版本 `2.0` 的分段计划（OPENING/BODY/INTERACTION/OUTRO；启用变速时
 BODY 拆成多段并带 `source_start_ms/source_end_ms/speed/segment_type`），并内嵌
 `speed_plan` 快照；`params_json` 记录所选规划 hash、策略、目标时长与预计成片时长。
+启用时间段拼接的完整对局任务使用 `TIME_SPLICE` 策略，`timeline_json` 保存
+`TIME_SPLICE_KEEP` / `TIME_SPLICE_GAP` 分段，`params_json.time_splice` 保存渲染请求
+的选段、逐间隙处理策略（`REMOVE` 或各自倍速的 `FAST_FORWARD`）与生成的规划；
+原始录像不受影响。
 `video_asset` 保存成片文件路径、时长、分辨率、大小、
 封面、画面方向、`template_id`、`quality_status` 与 `quality_report_json`。
 `review_record` 仍留待发布审批阶段。
@@ -100,6 +105,8 @@ BODY 拆成多段并带 `source_start_ms/source_end_ms/speed/segment_type`），
 `services/local-api/templates/*.json`，该表只保存通过 schema 校验的档案级覆盖
 配置。每条记录都属于一个档案。`config_json.speed` 保存变速策略（目标时长、策略、
 各段默认倍速、保护缓冲、空闲阈值与高倍速音频处理）。
+`config_json.time_splice` 保存手动时间段拼接的启用开关、最大段数、默认间隙处理
+方式与快进倍速；它和自动变速策略互斥。该配置随模板 JSON 保存，不新增表或列。
 
 ### `video_playback_plan`
 

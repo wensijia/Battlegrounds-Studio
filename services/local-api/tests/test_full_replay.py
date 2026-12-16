@@ -23,6 +23,7 @@ from app.video.replay import (
 from app.video.service import _with_bgm_paths
 from app.video.style import (
     FULL_REPLAY_TEMPLATE_ID,
+    OutroSpec,
     TemplateRegistry,
 )
 from app.video.timeline import SourceSpec
@@ -507,6 +508,50 @@ def test_video_outro_is_planned_and_trimmed(container, tmp_path: Path) -> None:
     assert "trim=duration=3.000,setpts=PTS-STARTPTS[outro]" in graph
 
 
+def test_disabled_outro_is_omitted_from_plan_summary_and_assets(
+    container, tmp_path: Path
+) -> None:
+    source_path = _make_source(tmp_path / "source.mp4")
+    profile = container.profiles.ensure_default()
+    assert OutroSpec(enabled=False, mode="image").asset_path is None
+
+    def mutate(config: dict) -> None:  # type: ignore[type-arg]
+        config["outro"].update(
+            {
+                "enabled": False,
+                "mode": "image",
+                "asset_path": str(tmp_path / "missing-outro.png"),
+                "duration_ms": 3000,
+            }
+        )
+
+    _override(container, profile.id, mutate)
+    template = container.templates.get(profile.id, FULL_REPLAY_TEMPLATE_ID).template
+    assert template.outro.active is False
+    assert template.summary()["outro_ms"] == 0
+
+    source = SourceSpec(
+        path=str(source_path),
+        duration_ms=8000,
+        width=SOURCE_WIDTH,
+        height=SOURCE_HEIGHT,
+        has_audio=True,
+    )
+    session = GameSession(
+        id="sess_outro_disabled", profile_id=profile.id, started_at=datetime.now(UTC)
+    )
+    plan = build_replay_plan(
+        session=session,
+        recording=Recording(started_at=datetime.now(UTC)),
+        source=source,
+        template=template,
+    )
+    assert all(segment.kind != "OUTRO" for segment in plan.segments)
+    assets = prepare_replay_assets(plan, template, tmp_path / "assets-no-outro")
+    assert assets.outro_still is None
+    assert assets.outro_video is None
+
+
 def test_full_replay_uses_speed_plan(container, tmp_path: Path) -> None:
     source_path = _make_source(tmp_path / "source.mp4")
     session_id, profile_id, _duration = _seed(container, source_path)
@@ -523,7 +568,7 @@ def test_full_replay_uses_speed_plan(container, tmp_path: Path) -> None:
     )
     payload["opening"]["enabled"] = False
     payload["interaction"]["enabled"] = False
-    payload["outro"]["mode"] = "none"
+    payload["outro"]["enabled"] = False
     payload["hud"]["enabled"] = False
     container.templates.save(profile_id, FULL_REPLAY_TEMPLATE_ID, payload)
 
@@ -548,6 +593,43 @@ def test_full_replay_uses_speed_plan(container, tmp_path: Path) -> None:
     assert 3_500 <= media["duration_ms"] <= 5_000
     asset = container.videos.list_assets(profile_id, session_id=session_id)[0]
     assert asset.quality_status in {"PASS", "WARN"}
+
+
+def test_full_replay_can_disable_cover(container, tmp_path: Path) -> None:
+    source_path = _make_source(tmp_path / "source.mp4")
+    session_id, profile_id, _duration = _seed(container, source_path)
+
+    def mutate(config: dict) -> None:  # type: ignore[type-arg]
+        config["opening"]["enabled"] = False
+        config["interaction"]["enabled"] = False
+        config["outro"]["mode"] = "none"
+        config["hud"]["enabled"] = False
+        config["cover"]["enabled"] = False
+        config["cover"]["title_override"] = "不应生成"
+
+    _override(container, profile_id, mutate)
+    task = container.videos.create_task(
+        profile_id=profile_id,
+        session_id=session_id,
+        task_type=VideoTaskType.FULL_MATCH,
+        orientation=RenderOrientation.LANDSCAPE,
+    )
+    container.videos.process_task(task.id)
+    stored = container.videos.get_task(profile_id, task.id)
+    assert stored.status == "COMPLETED", stored.error_message
+
+    title = stored.timeline_json["title"]
+    assert title.startswith("完整对局")
+    assets = container.videos.list_assets(profile_id, session_id=session_id)
+    assert len(assets) == 1
+    assert assets[0].cover_path is None
+    cover_path = (
+        container.layout.covers_dir
+        / profile_id
+        / session_id
+        / f"full-replay-{task.id[:8]}.png"
+    )
+    assert not cover_path.exists()
 
 
 def test_long_filter_graph_uses_script_file(
@@ -640,14 +722,20 @@ def test_templates_api_exposes_and_saves_override(client: TestClient) -> None:
     payload = detail.json()["template"]
     assert payload["audio"]["target_lufs"] == -14.0
     assert payload["output"]["fps"] == 30
+    assert payload["cover"]["enabled"] is True
+    assert payload["cover"]["brand_text"] == "BATTLEGROUNDS STUDIO"
 
     payload["opening"]["duration_ms"] = 5000
+    payload["cover"]["enabled"] = False
+    payload["cover"]["title_override"] = "自定义标题"
     saved = client.put(
         f"/api/v1/videos/templates/{FULL_REPLAY_TEMPLATE_ID}", json=payload
     )
     assert saved.status_code == 200, saved.text
     assert saved.json()["is_override"] is True
     assert saved.json()["template"]["opening"]["duration_ms"] == 5000
+    assert saved.json()["template"]["cover"]["enabled"] is False
+    assert saved.json()["template"]["cover"]["title_override"] == "自定义标题"
 
     payload["id"] = "some_other_template"
     mismatch = client.put(

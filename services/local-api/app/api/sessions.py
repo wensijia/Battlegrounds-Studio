@@ -6,6 +6,8 @@ from sqlalchemy import select
 from app.api.deps import ActiveProfileDep, ContainerDep
 from app.models.game import GameEvent
 from app.schemas.common import (
+    BatchDeleteSessionsRequest,
+    BatchDeleteSessionsResult,
     DeleteSessionResult,
     GameEventOut,
     RecordingOut,
@@ -30,6 +32,26 @@ def list_sessions(
     )
     response.headers["X-Total-Count"] = str(total)
     return [SessionSummary.model_validate(row) for row in rows]
+
+
+@router.post("/batch-delete", response_model=BatchDeleteSessionsResult)
+def batch_delete_sessions(
+    payload: BatchDeleteSessionsRequest,
+    container: ContainerDep,
+    profile: ActiveProfileDep,
+) -> BatchDeleteSessionsResult:
+    deleted_ids, missing_ids, files_deleted, file_errors = container.sessions.delete_sessions(
+        profile.id, payload.session_ids, delete_files=payload.delete_files
+    )
+    return BatchDeleteSessionsResult(
+        message="Game sessions deleted",
+        requested=len(payload.session_ids),
+        deleted=len(deleted_ids),
+        deleted_ids=deleted_ids,
+        missing_ids=missing_ids,
+        files_deleted=files_deleted,
+        file_errors=file_errors,
+    )
 
 
 @router.delete("/{session_id}", response_model=DeleteSessionResult)
